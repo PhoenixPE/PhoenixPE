@@ -35,8 +35,8 @@ Author=Homes32
 Level=3
 Selected=False
 Mandatory=False
-Version=1.0.6.0
-Date=2026-01-27
+Version=1.1.0.0
+Date=2026-12-16
 
 [Variables]
 %ProgramFolder%="WinXShell"
@@ -69,7 +69,7 @@ RegLoadHives
 JSONWrite,%ConfigFile%,"JS_TASKBAR.theme",%cmb_TaskbarTheme%
 
 If,%cb_SmallIconsOnTaskbar%,Equal,True,JSONWrite,%ConfigFile%,"JS_TASKBAR.smallicon","true"
-Else,JSONWrite,%ConfigFile%,"JS_TASKBAR.smallicon","true"
+Else,JSONWrite,%ConfigFile%,"JS_TASKBAR.smallicon","false"
 
 If,%cb_HideStartBtn%,Equal,True,JSONWrite,%ConfigFile%,"JS_STARTMENU.start_icon","empty"
 Else,JSONWrite,%ConfigFile%,"JS_STARTMENU.start_icon","theme"
@@ -91,8 +91,6 @@ RegWrite,HKLM,REG_EXPAND_SZ,"Tmp_System\ControlSet001\Control\Session Manager\En
 // Load Shell, should be re-written
 If,ExistFile,"%TargetSystem32%\PhoenixPE.Globals.au3",TXTReplace,"%TargetSystem32%\PhoenixPE.Globals.au3","Global $g_sShell = #$qExplorer#$q","Global $g_sShell = #$qWinXShell#$q"
 
-Run,%ScriptFile%,Reg-WinXShell
-
 RegUnloadHives
 
 If,%cb_UseCustomCfg%,Equal,True,Begin
@@ -105,24 +103,6 @@ End
 
 // Patch OpenShell
 AddPostProcess,%ScriptFile%,PostProcess-PatchOpenShell
-
-[#Reg-WinXShell#]
-// ===============================================================================================================================
-// Name...........: Reg-WinXShell
-// Description....: Configure Registry settings related to WinXShell
-// Syntax.........: 
-// Parameters.....: 
-// Return values..: 
-// Author.........: Homes32
-// Remarks........: 
-// Related........: Called from [Process]
-// ===============================================================================================================================
-[Reg-WinXShell]
-Echo,"Registering WinXShell..."
-
-// Shell New Context Menu
-RegWrite,HKLM,REG_MULTI_SZ,"Tmp_Default\Software\Microsoft\Windows\CurrentVersion\Explorer\Discardable\PostSetup\ShellNew","Classes",".library-ms",".txt","Folder"
-RegWrite,HKLM,REG_BINARY,"Tmp_Default\Software\Microsoft\Windows\CurrentVersion\Explorer\Discardable\PostSetup\ShellNew","~reserved~",08,00,00,00,00,00,06,00
 
 [#ExtractFiles#]
 // ===============================================================================================================================
@@ -137,168 +117,16 @@ RegWrite,HKLM,REG_BINARY,"Tmp_Default\Software\Microsoft\Windows\CurrentVersion\
 // ===============================================================================================================================
 [ExtractFiles]
 
+// Files common to all shells (fonts, common controls, BitLocker, etc.) are extracted by [Core\250-ShellCommon.script]
+
 Echo,"Building a list of required files..."
 
 ///////////////////////////////////////////////////////////////////////////////////
 // Support Files
-RequireFileEx,AppendList,\Windows\System32\shutdown.exe
 
-
-// Win11 22631+
-RequireFileEx,AppendList,\Windows\System32\appinfo.dll
-RequireFileEx,AppendList,\Windows\System32\appinfoext.dll
-
-// DragAndDrop
-// WinRe.wim: d2d1.dll, ksuser.dll
-RequireFileEx,AppendList,\Windows\System32\DataExchange.dll,NOMUI
-RequireFileEx,AppendList,\Windows\System32\dcomp.dll
-RequireFileEx,AppendList,\windows\system32\d3d11.dll,NOMUI
-RequireFileEx,AppendList,\windows\system32\dxgi.dll,NOMUI
-
-// Common controls, browse for folder, etc.
-RequireFileEx,AppendList,\Windows\System32\comctl32.dll
-RequireFileEx,AppendList,\windows\System32\KernelBase.dll
-RequireFileEx,AppendList,\Windows\System32\Shell32.dll
-RequireFileEx,AppendList,\Windows\System32\SHCore.dll
-RequireFileEx,AppendList,\Windows\System32\shellstyle.dll
 RequireFileEx,AppendList,\Windows\resources\Themes\aero\shell\
-RequireFileEx,AppendList,\Windows\System32\twinapi.appcore.dll
-RequireFileEx,AppendList,\Windows\System32\rmclient.dll
-RequireFileEx,AppendList,\Windows\System32\StructuredQuery.dll
-RequireFileEx,AppendList,\Windows\System32\ExplorerFrame.dll
-RequireFileEx,AppendList,\Windows\System32\TextInputFramework.dll
-RequireFileEx,AppendList,\Windows\System32\CoreMessaging.dll
-RequireFileEx,AppendList,\Windows\System32\CoreUIComponents.dll
-; Details default folderview layout
+// Details default folderview layout
 RequireFileEx,AppendList,\Windows\System32\windows.storage.dll
-RequireFileEx,AppendList,\Windows\System32\Windows.Storage.Search.dll
-RequireFileEx,AppendList,\Windows\System32\Windows.UI.FileExplorer.dll
-
-// CopyProgress
-RequireFileEx,AppendList,\Windows\System32\chartv.dll
-RequireFileEx,AppendList,\Windows\System32\OneCoreUAPCommonProxyStub.dll,NOMUI
-
-// Service Control
-RequireFileEx,AppendList,\Windows\System32\sc.exe
-
-// System properties
-RequireFileEx,AppendList,\windows\system32\systemcpl.dll
-
-// Resources (Icons) for desktop context menu
-RequireFileEx,AppendList,\Windows\System32\display.dll
-RequireFileEx,AppendList,\Windows\System32\themecpl.dll
-
-// WinUSB Driver
-RequireFileEx,AppendList,\Windows\INF\winusb.inf
-RequireFileEx,AppendList,\Windows\System32\drivers\winusb.sys
-RequireFileEx,AppendList,\Windows\System32\DriverStore\FileRepository\winusb.inf_*
-RequireFileEx,AppendList,\Windows\System32\winusb.dll
-
-///////////////////////////////////////////////////////////////////////////////////
-// Driver Catalog
-
-// Add all install.wim catalogs for drivers installation.
-// JFX -> TCP/IP Registry Compatibility http://TheOven.org/index.php?topic=2335
-RequireFileEx,AppendList,\Windows\System32\catroot\{F750E6C3-38EE-11D1-85E5-00C04FC295EE},NOMUI
-
-///////////////////////////////////////////////////////////////////////////////////
-// Additional Command Line Programs
-RequireFileEx,AppendList,\Windows\System32\cacls.exe
-RequireFileEx,AppendList,\Windows\System32\Comp.exe
-RequireFileEx,AppendList,\Windows\System32\choice.exe
-RequireFileEx,AppendList,\Windows\System32\Fc.exe
-RequireFileEx,AppendList,\Windows\System32\findstr.exe
-RequireFileEx,AppendList,\Windows\System32\Help.exe
-RequireFileEx,AppendList,\Windows\System32\Label.exe
-RequireFileEx,AppendList,\Windows\System32\Makecab.exe,NOMUI
-RequireFileEx,AppendList,\Windows\System32\sc.exe
-RequireFileEx,AppendList,\Windows\System32\setx.exe
-RequireFileEx,AppendList,\Windows\System32\Sort.exe
-RequireFileEx,AppendList,\Windows\System32\taskkill.exe
-
-///////////////////////////////////////////////////////////////////////////////////
-// Additional Control Panels
-
-// Winre.wim: powercfg.cpl,powrprof.dll,workerdd.dll
-RequireFileEx,AppendList,\Windows\System32\intl.cpl
-RequireFileEx,AppendList,\Windows\System32\main.cpl
-RequireFileEx,AppendList,\Windows\System32\powercpl.dll
-RequireFileEx,AppendList,\Windows\System32\timedate.cpl
-
-///////////////////////////////////////////////////////////////////////////////////
-// Fonts
-
-// Add install.wim segoeui.ttf, to avoid the annoying cursive font as well as
-// more Segoe fonts/icons required for Win11 (Context Menu, Login Screen, etc.)
-RequireFileEx,AppendList,\Windows\Fonts\segoe*.ttf,NOMUI
-
-// Additional Fonts
-RequireFileEx,AppendList,\Windows\Fonts\arial.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\arialbd.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\arialbi.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\ariali.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibri.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibrib.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibrii.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibril.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibrili.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibriz.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\cambria.ttc,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\cambriab.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\cambriai.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\cambriaz.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\comic.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\comicbd.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\cour.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\coure.fon,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\courbd.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\courbi.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\l_10646.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\serifer.fon,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\sserife.fon,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\sserifer.fon,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\times.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\timesbd.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\timesbi.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\timesi.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\trebuc.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\trebucbd.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\trebucbi.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\trebucit.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\verdana.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\verdanab.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\verdanai.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\verdanaz.ttf,NOMUI
-
-// Asian Fonts ja-JP, ko-KR, zh-CN, zh-HK, zh-TW
-If,%SourceLang%,Equal,ja-JP,Begin
-  RequireFileEx,AppendList,\Windows\Fonts\meiryo.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\msgothic.ttc,NOMUI
-End
-
-If,%SourceLang%,Equal,ko-KR,Begin
-  RequireFileEx,AppendList,\Windows\Fonts\malgun.ttf,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\gulim.ttc,NOMUI
-End
-
-If,%SourceLang%,Equal,zh-CN,Begin
-  RequireFileEx,AppendList,\Windows\Fonts\msyh.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\msyhl.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\mingliu.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\simsun.ttc,NOMUI
-End
-
-If,%SourceLang%,Equal,zh-HK,Begin
-  RequireFileEx,AppendList,\Windows\Fonts\msjh.ttf,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\mingliu.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\simsun.ttc,NOMUI
-End
-
-If,%SourceLang%,Equal,zh-TW,Begin
-  RequireFileEx,AppendList,\Windows\Fonts\msjh.ttf,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\mingliu.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\simsun.ttc,NOMUI
-End
 
 ///////////////////////////////////////////////////////////////////////////////////
 // Extract

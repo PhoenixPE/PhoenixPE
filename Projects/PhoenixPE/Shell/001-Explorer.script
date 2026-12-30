@@ -35,8 +35,8 @@ Author=Homes32
 Level=3
 Selected=True
 Mandatory=False
-Version=1.8.3.0
-Date=2026-10-19
+Version=1.9.0.0
+Date=2026-12-16
 
 [Variables]
 
@@ -54,7 +54,6 @@ Run,%ScriptFile%,ExtractFiles
 Echo,"Preparing Registry Hives..."
 RegHiveLoad,Tmp_Software,%RegSoftware%
 RegHiveLoad,Tmp_Default,%RegDefault%
-RegHiveLoad,Tmp_Drivers,%RegDrivers%
 RegHiveLoad,Tmp_System,%RegSystem%
 RegHiveLoad,Tmp_Install_Software,%RegInstallSoftware%
 RegHiveLoad,Tmp_Install_System,%RegInstallSystem%
@@ -63,7 +62,6 @@ ExtractAllFiles,%ScriptFile%,Reg,%ProjectTemp%
 
 Run,%ScriptFile%,Reg-Explorer
 Run,%ScriptFile%,Reg-Themes
-Run,%ScriptFile%,Reg-BitLocker
 Run,%ScriptFile%,Reg-Search
 // 25H2+
 If,%SourceVer%,BiggerEqual,10.0.26200.0,Run,%ScriptFile%,Reg-StateRepository
@@ -73,7 +71,6 @@ Run,%ScriptFile%,Reg-Options
 Echo,"Unloading Registry Hives..."
 RegHiveUnload,Tmp_Software
 RegHiveUnload,Tmp_Default
-RegHiveUnload,Tmp_Drivers
 RegHiveUnload,Tmp_System
 RegHiveUnload,Tmp_Install_Software
 RegHiveUnload,Tmp_Install_System
@@ -143,10 +140,6 @@ RegWrite,HKLM,REG_NONE,"Tmp_System\Setup\AllowStart\CoreMessagingRegistrar"
 Echo,"Registering Explorer Shell..."
 RegImport,%ProjectTemp%\Explorer-RegDefault.reg
 
-// Shell New Context Menu
-RegWrite,HKLM,REG_MULTI_SZ,"Tmp_Default\Software\Microsoft\Windows\CurrentVersion\Explorer\Discardable\PostSetup\ShellNew","Classes",".library-ms",".txt","Folder"
-RegWrite,HKLM,REG_BINARY,"Tmp_Default\Software\Microsoft\Windows\CurrentVersion\Explorer\Discardable\PostSetup\ShellNew","~reserved~",08,00,00,00,00,00,06,00
-
 If,Not,%RegistrySoftwareSource%,Equal,"Install.wim",Begin
   RegCopy,HKLM,"Tmp_Install_Software\Microsoft\Windows\CurrentVersion\Explorer",HKLM,"Tmp_Software\Microsoft\Windows\CurrentVersion\Explorer"
   RegCopy,HKLM,"Tmp_Install_Software\Microsoft\Windows\CurrentVersion\Policies\Explorer",HKLM,"Tmp_Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"
@@ -154,7 +147,6 @@ If,Not,%RegistrySoftwareSource%,Equal,"Install.wim",Begin
   // Registry cached version of the Start menu + Windows.CloudStore.dll are required for Pintool
   RegCopy,HKLM,"Tmp_Install_Software\Microsoft\Windows\CurrentVersion\CloudStore",HKLM,"Tmp_Software\Microsoft\Windows\CurrentVersion\CloudStore"
   RegImport,%ProjectTemp%\Explorer-RegSoftware.reg
-  Run,%ScriptFile%,Reg-AdditionalFonts
 End
 
 // Prevent explorer from initializing start menu defaults/pins/recent apps/etc. (Prevents explorer crash in 23H2v2)
@@ -288,43 +280,6 @@ If,ExistRegSubKey,HKLM,"Tmp_Software\Classes\Folder\shellex\ContextMenuHandlers\
 //Remove Copilot from taskbar (Win11 22621.2361+)
 RegWrite,HKLM,REG_DWORD,"Tmp_Default\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced","ShowCopilotButton",0
 
-// Device Setup Mgr (Eject Device & Printer Support)
-RegCopy,HKLM,"Tmp_Install_System\ControlSet001\Services\DsmSvc",HKLM,"Tmp_System\ControlSet001\Services\DsmSvc"
-RegWrite,HKLM,REG_NONE,"Tmp_System\Setup\AllowStart\DsmSvc"
-
-// Remove 'Shortcut' from shortcut name and change the icon to be transparent
-RegWrite,HKLM,REG_BINARY,"Tmp_Default\Software\Microsoft\Windows\CurrentVersion\Explorer","link",00,00,00,00
-RegWrite,HKLM,REG_EXPAND_SZ,"Tmp_Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons",29,"#$pSystemRoot#$p\system32\Transparent.ico"
-
-// Register Shell Hardware Detection
-RegCopy,HKLM,"Tmp_Install_System\ControlSet001\Services\ShellHWDetection",HKLM,"Tmp_System\ControlSet001\Services\ShellHWDetection"
-
-// Register USB drivers
-RegWrite,HKLM,REG_SZ,"Tmp_Drivers\DriverDatabase\DriverFiles\winusb.sys","","winusb.inf"
-
-[#Reg-BitLocker#]
-// ===============================================================================================================================
-// Name...........: Reg-BitLocker
-// Description....: Configure Registry settings related to Bitlocker shell extensions.
-// Syntax.........: 
-// Parameters.....: 
-// Return values..: 
-// Author.........: Homes32
-// Remarks........:
-// Related........: Called from [Process]
-// ===============================================================================================================================
-[Reg-BitLocker]
-Echo,"Registering Bitlocker Shell Extensions..."
-RegCopy,HKLM,"Tmp_Install_System\ControlSet001\Services\BDESVC",HKLM,"Tmp_System\ControlSet001\Services\BDESVC"
-If,Not,%RegistrySoftwareSource%,Equal,"Install.wim",Begin
-  RegWrite,HKLM,REG_EXPAND_SZ,"Tmp_Software\Classes\Drive\shell\unlock-bde","","@#$pSystemRoot#$p\System32\bdeunlock.exe,-100"
-  RegWrite,HKLM,REG_SZ,"Tmp_Software\Classes\Drive\shell\unlock-bde","AppliesTo","System.Volume.BitLockerProtection:=6"
-  RegWrite,HKLM,REG_SZ,"Tmp_Software\Classes\Drive\shell\unlock-bde","DefaultAppliesTo",""
-  RegWrite,HKLM,REG_SZ,"Tmp_software\Classes\Drive\shell\unlock-bde","Icon","bdeunlock.exe"
-  RegWrite,HKLM,REG_SZ,"Tmp_Software\Classes\Drive\shell\unlock-bde","MultiSelectModel","Single"
-  RegWrite,HKLM,REG_EXPAND_SZ,"Tmp_Software\Classes\Drive\shell\unlock-bde\command","","#$pSystemRoot#$p\System32\bdeunlock.exe #$p1"
-End
-
 [#Reg-Search#]
 // ===============================================================================================================================
 // Name...........: Reg-Search
@@ -382,59 +337,6 @@ RegCopy,HKLM,"Tmp_Install_SYSTEM\ControlSet001\Services\StateRepository",HKLM,"T
 // Already present in Full Software Hive
 // RegCopy,HKLM,Tmp_Software\Microsoft\Windows\CurrentVersion\AppModel\StateRepository
 // RegCopy,HKLM,Tmp_Software\Microsoft\Windows\CurrentVersion\Appx
-
-[#Reg-AdditionalFonts#]
-// ===============================================================================================================================
-// Name...........: Reg-AdditionalFonts
-// Description....: Register additional fonts not present in Boot.wim/WinRE.wim
-// Syntax.........: 
-// Parameters.....: 
-// Return values..: 
-// Author.........: Homes32
-// Remarks........: Only required if not Install.wim SOFTWARE hive.
-// Related........: Called from [Process]
-// ===============================================================================================================================
-[Reg-AdditionalFonts]
-Echo,"Registering Additional Fonts..."
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Segoe Fluent Icons (TrueType)","SegoeIcons.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Segoe UI (TrueType)","segoeui.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Courier 10#$c12#$c15","coure.fon"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","MS Sans Serif 8#$c10#$c12#$c14#$c18#$c24","sserife.fon"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Arial (TrueType)","arial.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Arial Black (TrueType)","ariblk.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Arial Bold (TrueType)","arialbd.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Arial Bold Italic (TrueType)","arialbi.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Arial Italic (TrueType)","ariali.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Calibri (TrueType)","calibri.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Calibri Bold (TrueType)","calibrib.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Calibri Italic (TrueType)","calibrii.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Calibri Light (TrueType)","calibril.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Calibri Light Italic (TrueType)","calibrili.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Calibri Bold Italic (TrueType)","calibriz.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Cambria & Cambria Math (TrueType)","cambria.ttc"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Cambria Bold (TrueType)","cambriab.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Cambria Italic (TrueType)","cambriai.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Cambria Bold Italic (TrueType)","cambriaz.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Comic Sans MS (TrueType)","comic.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Comic Sans MS Bold (TrueType)","comicbd.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Courier New (TrueType)","cour.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Courier New Bold (TrueType)","courbd.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Courier New Bold Italic (TrueType)","courbi.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Courier New Italic (TrueType)","couri.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Lucida Sans Unicode (TrueType)","l_10646.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","MS Serif","serifer.fon"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","MS Sans Serif","sserifer.fon"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Times New Roman Bold (TrueType)","timesbd.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Times New Roman Bold Italic (TrueType)","timesbi.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Times New Roman Italic (TrueType)","timesi.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Trebuchet MS (TrueType)","trebuc.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Trebuchet MS Bold (TrueType)","trebucbd.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Trebuchet MS Bold Italic (TrueType)","trebucbi.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Trebuchet MS Italic (TrueType)","trebucit.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Verdana (TrueType)","verdana.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Verdana Bold (TrueType)","verdanab.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Verdana Italic (TrueType)","verdanai.ttf"
-RegWrite,HKLM,REG_SZ,"Tmp_Software\Microsoft\Windows NT\CurrentVersion\Fonts","Verdana Bold Italic (TrueType)","verdanaz.ttf"
 
 [#Reg-Options#]
 // ===============================================================================================================================
@@ -582,15 +484,14 @@ Else,RegWrite,HKLM,REG_DWORD,"Tmp_Default\Software\Microsoft\Windows\CurrentVers
 // ===============================================================================================================================
 [ExtractFiles]
 
+// Files common to all shells (fonts, common controls, BitLocker, etc.) are extracted by [Core\250-ShellCommon.script]
+
 Echo,"Building a list of required files..."
 
 ///////////////////////////////////////////////////////////////////////////////////
 // Misc Windows Files
 
 RequireFileEx,AppendList,\Windows\SystemResources\Windows.UI.ShellCommon
-RequireFileEx,AppendList,\Users\Default\AppData\Roaming\Microsoft\Windows\SendTo\Compressed (zipped) Folder.zfsendtotarget,NOMUI
-RequireFileEx,AppendList,\Users\Default\AppData\Roaming\Microsoft\Windows\SendTo\Desktop (create shortcut).DeskLink,NOMUI
-RequireFileEx,AppendList,\Users\Default\AppData\Roaming\Microsoft\Windows\SendTo\desktop.ini,NOMUI
 
 ///////////////////////////////////////////////////////////////////////////////////
 // Drivers
@@ -598,53 +499,28 @@ RequireFileEx,AppendList,\Users\Default\AppData\Roaming\Microsoft\Windows\SendTo
 // Windows Trusted Runtime Interface Driver
 RequireFileEx,AppendList,\Windows\System32\drivers\WindowsTrustedRT.sys,NOMUI
 
-// RunOnce
-RequireFileEx,AppendList,\Windows\System32\iernonce.dll
-RequireFileEx,AppendList,\Windows\System32\ole32.dll
-
 ///////////////////////////////////////////////////////////////////////////////////
 // Explorer
 
 RequireFileEx,AppendList,\Windows\explorer.exe
-RequireFileEx,AppendList,\Windows\System32\actxprxy.dll,NOMUI
-RequireFileEx,AppendList,\Windows\System32\AppHelp.dll
 RequireFileEx,AppendList,\Windows\System32\AppResolver.dll
 RequireFileEx,AppendList,\Windows\System32\atlthunk.dll,NOMUI
 If,%SourceVer%,BiggerEqual,10.0.17134.0,RequireFileEx,AppendList,\Windows\System32\cdp.dll
-RequireFileEx,AppendList,\Windows\System32\clip.exe
 RequireFileEx,AppendList,\Windows\System32\Clipc.dll
 RequireFileEx,AppendList,\Windows\System32\avifil32.dll
 If,%SourceVer%,BiggerEqual,10.0.17134.0,RequireFileEx,AppendList,\Windows\System32\coloradapterclient.dll
-RequireFileEx,AppendList,\Windows\System32\comctl32.dll
 RequireFileEx,AppendList,\Windows\System32\comsvcs.dll,NOMUI
-RequireFileEx,AppendList,\Windows\System32\control.exe,NOMUI
-RequireFileEx,AppendList,\Windows\System32\CoreMessaging.dll
-RequireFileEx,AppendList,\Windows\System32\CoreUIComponents.dll
 RequireFileEx,AppendList,\windows\system32\credssp.dll
-RequireFileEx,AppendList,\Windows\System32\cscapi.dll
 RequireFileEx,AppendList,\Windows\System32\ctfmon.exe
-RequireFileEx,AppendList,\Windows\System32\desk.cpl
 If,%SourceVer%,BiggerEqual,10.0.26100.0,RequireFileEx,AppendList,\Windows\System32\DispBroker.dll
 If,%SourceVer%,BiggerEqual,10.0.26100.0,RequireFileEx,AppendList,\Windows\System32\DispBroker.Desktop.dll
 RequireFileEx,AppendList,\Windows\System32\dlnashext.dll
 If,%SourceVer%,BiggerEqual,10.0.20150.0,RequireFileEx,AppendList,\Windows\System32\dmenrollengine.dll
 If,%SourceVer%,BiggerEqual,10.0.17134.0,RequireFileEx,AppendList,\Windows\System32\dsreg.dll
-RequireFileEx,AppendList,\Windows\System32\edputil.dll
 RequireFileEx,AppendList,\Windows\System32\dtsh.dll
-RequireFileEx,AppendList,\Windows\System32\ELSCore.dll
-RequireFileEx,AppendList,\Windows\System32\ExplorerFrame.dll
-RequireFileEx,AppendList,\Windows\System32\filemgmt.dll
-RequireFileEx,AppendList,\Windows\System32\fsmgmt.msc
-RequireFileEx,AppendList,\Windows\System32\hdwwiz.cpl
-RequireFileEx,AppendList,\Windows\System32\hdwwiz.exe
-RequireFileEx,AppendList,\Windows\System32\IconCodecService.dll,NOMUI
 RequireFileEx,AppendList,\Windows\System32\imageres.dll
-RequireFileEx,AppendList,\Windows\System32\InfDefaultInstall.exe
 RequireFileEx,AppendList,\Windows\System32\InputSwitch.dll
 RequireFileEx,AppendList,\Windows\System32\kdcpw.dll
-If,%SourceVer%,BiggerEqual,10.0.19041.0,RequireFileEx,AppendList,\windows\System32\KernelBase.dll
-// Fix mouse cursor & taskbar/startmenu colors, etc. in 24H2
-If,%SourceVer%,BiggerEqual,10.0.26100.0,RequireFileEx,AppendList,\Windows\System32\Microsoft.Internal.WarpPal.dll
 RequireFileEx,AppendList,\windows\system32\mblctr.exe
 If,%SourceVer%,BiggerEqual,10.0.26000.0,RequireFileEx,AppendList,\Windows\System32\mdmregistration.dll
 RequireFileEx,AppendList,\Windows\System32\mfperfhelper.dll
@@ -654,53 +530,33 @@ RequireFileEx,AppendList,\Windows\System32\mscories.dll,NOMUI
 RequireFileEx,AppendList,\Windows\System32\MsCtfMonitor.dll
 RequireFileEx,AppendList,\Windows\System32\mstask.dll
 RequireFileEx,AppendList,\Windows\System32\msutb.dll
-RequireFileEx,AppendList,\Windows\System32\mycomput.dll
 // ncsi.dll.mui is not included in WinRE.wim, so we must copy it here
 RequireFileEx,AppendList,\Windows\System32\ncsi.dll
 RequireFileEx,AppendList,\Windows\System32\nsi.dll
-RequireFileEx,AppendList,\Windows\System32\netplwiz.dll
-RequireFileEx,AppendList,\Windows\System32\netplwiz.exe
 RequireFileEx,AppendList,\Windows\System32\networkexplorer.dll
 RequireFileEx,AppendList,\Windows\System32\offreg.dll
 RequireFileEx,AppendList,\Windows\System32\pdh.dll
-RequireFileEx,AppendList,\Windows\System32\policymanager.dll
-RequireFileEx,AppendList,\Windows\System32\PhotoMetadataHandler.dll,NOMUI
-RequireFileEx,AppendList,\Windows\System32\pnputil.exe
 RequireFileEx,AppendList,\Windows\System32\provsvc.dll
 RequireFileEx,AppendList,\Windows\System32\ProximityCommon.dll
 RequireFileEx,AppendList,\Windows\System32\ProximityCommonPal.dll,NOMUI
 RequireFileEx,AppendList,\Windows\System32\ProximityService.dll,NOMUI
 RequireFileEx,AppendList,\Windows\System32\ProximityServicePal.dll,NOMUI
-RequireFileEx,AppendList,\Windows\System32\rmclient.dll,NOMUI
-RequireFileEx,AppendList,\Windows\System32\rshx32.dll
-RequireFileEx,AppendList,\Windows\System32\sendmail.dll
 RequireFileEx,AppendList,\Windows\System32\SettingSyncCore.dll
 RequireFileEx,AppendList,\Windows\System32\SharedStartModel.dll,NOMUI
-If,%SourceVer%,BiggerEqual,10.0.19041.0,RequireFileEx,AppendList,\Windows\System32\SHCore.dll
-If,%SourceVer%,BiggerEqual,10.0.19041.0,RequireFileEx,AppendList,\Windows\System32\Shell32.dll
 RequireFileEx,AppendList,\Windows\System32\ShellCommonCommonProxyStub.dll
 
-RequireFileEx,AppendList,\Windows\System32\shellstyle.dll
 // In Win10 17763 shellstyle.dll is moved to windows\resources
 If,%SourceVer%,BiggerEqual,10.0.17763.0,RequireFileEx,AppendList,\Windows\resources\Themes\aero\shell\normalcolor\shellstyle.dll
 
-RequireFileEx,AppendList,\Windows\System32\shfolder.dll,NOMUI
 RequireFileEx,AppendList,\Windows\System32\shpafact.dll
-RequireFileEx,AppendList,\Windows\System32\shutdown.exe
 RequireFileEx,AppendList,\Windows\System32\StartTileData.dll
-RequireFileEx,AppendList,\Windows\System32\stobject.dll
 RequireFileEx,AppendList,\Windows\System32\StorageUsage.dll
-RequireFileEx,AppendList,\Windows\System32\systemcpl.dll
 If,%SourceVer%,BiggerEqual,10.0.26000.0,RequireFileEx,AppendList,\Windows\System32\SystemSettings.DataModel.dll
 RequireFileEx,AppendList,\Windows\System32\TaskSchd.dll
 RequireFileEx,AppendList,\Windows\System32\TabSvc.dll
-RequireFileEx,AppendList,\Windows\System32\TextInputFramework.dll,NOMUI
 If,%SourceVer%,BiggerEqual,10.0.18300.0,RequireFileEx,AppendList,\Windows\System32\TextInputMethodFormatter.dll,NOMUI
 RequireFileEx,AppendList,\Windows\System32\TextShaping.dll
-RequireFileEx,AppendList,\Windows\System32\thumbcache.dll
 RequireFileEx,AppendList,\Windows\System32\TDLMigration.dll
-RequireFileEx,AppendList,\Windows\System32\twinapi.appcore.dll
-RequireFileEx,AppendList,\Windows\System32\twinapi.dll
 RequireFileEx,AppendList,\Windows\System32\twinui.pcshell.dll
 RequireFileEx,AppendList,\Windows\System32\twinui.appcore.dll
 RequireFileEx,AppendList,\Windows\System32\UIAnimation.dll
@@ -719,7 +575,6 @@ RequireFileEx,AppendList,\Windows\System32\Windows.Internal.Shell.Broker.dll
 RequireFileEx,AppendList,\Windows\System32\Windows.Networking.Connectivity.dll
 RequireFileEx,AppendList,\Windows\System32\Windows.System.launcher.dll
 RequireFileEx,AppendList,\Windows\System32\Windows.UI.dll
-RequireFileEx,AppendList,\Windows\System32\Windows.UI.FileExplorer.dll
 RequireFileEx,AppendList,\Windows\System32\Windows.UI.Core.TextInput.dll
 
 If,%SourceVer%,BiggerEqual,10.0.26100.0,RequireFileEx,AppendList,\Windows\System32\WindowsInternal.ComposableShell.Display.dll
@@ -734,8 +589,6 @@ If,%SourceVer%,BiggerEqual,10.0.18900.0,Begin
 End
 RequireFileEx,AppendList,\Windows\System32\Windows.Networking.Connectivity.dll
 RequireFileEx,AppendList,\Windows\System32\WorkFoldersShell.dll
-RequireFileEx,AppendList,\Windows\System32\wpdshext.dll
-RequireFileEx,AppendList,\Windows\System32\zipfldr.dll
 
 // AppX
 If,%SourceVer%,BiggerEqual,10.0.17763.0,Begin
@@ -752,52 +605,6 @@ If,%SourceVer%,BiggerEqual,10.0.17763.0,Begin
   RequireFileEx,AppendList,\Windows\System32\Windows.StateRepositoryUpgrade.dll
 End
 
-// Desktop Context Menu Images
-RequireFileEx,AppendList,\Windows\System32\Display.dll
-RequireFileEx,AppendList,\Windows\System32\themecpl.dll
-
-// Advanced system settings
-RequireFileEx,AppendList,\windows\System32\sysdm.cpl
-RequireFileEx,AppendList,\windows\System32\DeviceProperties.exe
-RequireFileEx,AppendList,\windows\System32\SystemPropertiesAdvanced.exe
-RequireFileEx,AppendList,\windows\System32\SystemPropertiesComputerName.exe
-RequireFileEx,AppendList,\windows\System32\systempropertieshardware.exe
-RequireFileEx,AppendList,\windows\System32\systempropertiesperformance.exe
-RequireFileEx,AppendList,\windows\System32\systempropertiesremote.exe
-
-// DragAndDrop
-// WinRe.wim: d2d1.dll, ksuser.dll
-RequireFileEx,AppendList,\Windows\System32\DataExchange.dll,NOMUI
-RequireFileEx,AppendList,\Windows\System32\dcomp.dll
-RequireFileEx,AppendList,\windows\system32\d3d11.dll,NOMUI
-RequireFileEx,AppendList,\windows\system32\dxgi.dll,NOMUI
-
-// CopyProgress
-RequireFileEx,AppendList,\Windows\System32\chartv.dll
-RequireFileEx,AppendList,\Windows\System32\OneCoreUAPCommonProxyStub.dll,NOMUI
-
-// Previous version tab
-RequireFileEx,AppendList,\Windows\System32\twext.dll
-
-// Shell extension for Windows Script Host
-RequireFileEx,AppendList,\Windows\System32\wshext.dll
-
-// Eject usb
-RequireFileEx,AppendList,\windows\System32\DeviceCenter.dll
-RequireFileEx,AppendList,\windows\System32\DeviceEject.exe,NOMUI
-RequireFileEx,AppendList,\windows\System32\StorageContextHandler.dll
-RequireFileEx,AppendList,\windows\system32\DDOres.dll
-RequireFileEx,AppendList,\windows\system32\DeviceSetupManager.dll
-RequireFileEx,AppendList,\windows\system32\DeviceSetupManagerAPI.dll
-RequireFileEx,AppendList,\windows\system32\DeviceSetupStatusProvider.dll
-RequireFileEx,AppendList,\windows\system32\DevPropMgr.dll
-
-// WinUSB Driver
-RequireFileEx,AppendList,\Windows\INF\winusb.inf
-RequireFileEx,AppendList,\Windows\System32\drivers\winusb.sys
-RequireFileEx,AppendList,\Windows\System32\DriverStore\FileRepository\winusb.inf_*
-RequireFileEx,AppendList,\Windows\System32\winusb.dll
-
 ///////////////////////////////////////////////////////////////////////////////////
 // Theme and dwm
 RequireFileEx,AppendList,\Windows\System32\dwm.exe
@@ -805,7 +612,6 @@ RequireFileEx,AppendList,\Windows\System32\dwmcore.dll
 RequireFileEx,AppendList,\Windows\System32\dwmghost.dll
 RequireFileEx,AppendList,\Windows\System32\dwminit.dll
 RequireFileEx,AppendList,\Windows\System32\dwmredir.dll
-RequireFileEx,AppendList,\Windows\System32\hotplug.dll
 RequireFileEx,AppendList,\Windows\System32\InputHost.dll,NOMUI
 RequireFileEx,AppendList,\Windows\System32\ISM.dll,NOMUI
 RequireFileEx,AppendList,\Windows\System32\themeservice.dll
@@ -817,25 +623,6 @@ If,%SourceVer%,BiggerEqual,10.0.22000.282,RequireFileEx,AppendList,\Windows\Syst
 RequireFileEx,AppendList,\Windows\System32\wdi.dll
 RequireFileEx,AppendList,\Windows\System32\Windows.Gaming.Input.dll
 RequireFileEx,AppendList,\Windows\System32\Windows.UI.Immersive.dll
-
-///////////////////////////////////////////////////////////////////////////////////
-// Additional Command Line Programs
-RequireFileEx,AppendList,\Windows\System32\cacls.exe
-RequireFileEx,AppendList,\Windows\System32\Comp.exe
-RequireFileEx,AppendList,\Windows\System32\choice.exe
-RequireFileEx,AppendList,\Windows\System32\Fc.exe
-RequireFileEx,AppendList,\Windows\System32\findstr.exe
-RequireFileEx,AppendList,\Windows\System32\Help.exe
-RequireFileEx,AppendList,\Windows\System32\Label.exe
-RequireFileEx,AppendList,\Windows\System32\Makecab.exe,NOMUI
-RequireFileEx,AppendList,\Windows\System32\sc.exe
-RequireFileEx,AppendList,\Windows\System32\setx.exe
-RequireFileEx,AppendList,\Windows\System32\Sort.exe
-RequireFileEx,AppendList,\Windows\System32\taskkill.exe
-
-///////////////////////////////////////////////////////////////////////////////////
-// Additional Programs
-RequireFileEx,AppendList,\Windows\System32\winver.exe
 
 ///////////////////////////////////////////////////////////////////////////////////
 // Search
@@ -857,10 +644,8 @@ RequireFileEx,AppendList,\Windows\System32\SearchFolder.dll
 RequireFileEx,AppendList,\Windows\System32\SearchIndexer.exe
 RequireFileEx,AppendList,\Windows\System32\SearchProtocolHost.exe,NOMUI
 RequireFileEx,AppendList,\Windows\System32\srchadmin.dll
-RequireFileEx,AppendList,\Windows\System32\StructuredQuery.dll,NOMUI
 RequireFileEx,AppendList,\Windows\System32\tquery.dll
 RequireFileEx,AppendList,\Windows\System32\Windows.Shell.Search.UriHandler.dll,NOMUI
-RequireFileEx,AppendList,\Windows\System32\Windows.Storage.Search.dll
 RequireFileEx,AppendList,\Windows\System32\wsepno.dll
 RequireFileEx,AppendList,\Windows\System32\prm*.dll
 RequireFileEx,AppendList,\Windows\System32\MLS*.dll
@@ -869,132 +654,16 @@ RequireFileEx,AppendList,\Windows\System32\MLS*.dll
 RequireFileEx,AppendList,\Windows\cursors\aero_arrow.cur
 
 ///////////////////////////////////////////////////////////////////////////////////
-// ShellHWDetection
-RequireFileEx,AppendList,\Windows\System32\shsvcs.dll
-
-///////////////////////////////////////////////////////////////////////////////////
-// Explorer BitLocker integration
-RequireFileEx,AppendList,\Windows\System32\BDEHDCFGLIB.dll
-RequireFileEx,AppendList,\Windows\System32\BitlockerWizard.exe
-RequireFileEx,AppendList,\Windows\System32\FVESKYBACKUP.dll
-RequireFileEx,AppendList,\Windows\System32\bdesvc.dll
-RequireFileEx,AppendList,\Windows\System32\bdeunlock.exe
-RequireFileEx,AppendList,\Windows\System32\fvenotify.exe
-RequireFileEx,AppendList,\Windows\System32\fvewiz.dll
-
-///////////////////////////////////////////////////////////////////////////////////
-// Taking Ownership (Appinfo and ProfSvc services)
-
-// Winre.wim: profsvc.dll, profsvcext.dll, provsvc.dll, objsel.dll
-RequireFileEx,AppendList,\Windows\System32\appinfo.dll
-RequireFileEx,AppendList,\Windows\System32\appinfoext.dll,NOMUI
-RequireFileEx,AppendList,\Windows\System32\objsel.dll
-
-///////////////////////////////////////////////////////////////////////////////////
 // Battery icon 
 
 // Winre.wim: hidbatt.inf, cmbatt.inf, battc.sys, HidBatt.sys, CmBatt.sys, umpo.dll, umpnpmgr.dll
 RequireFileEx,AppendList,\Windows\inf\battery.inf,NOMUI
 RequireFileEx,AppendList,\Windows\inf\c_battery.inf,NOMUI
-RequireFileEx,AppendList,\Windows\System32\batmeter.dll
 RequireFileEx,AppendList,\Windows\System32\umpoext.dll
-
-///////////////////////////////////////////////////////////////////////////////////
-// Additional Control Panels
-
-// Winre.wim: powercfg.cpl,powrprof.dll,workerdd.dll
-RequireFileEx,AppendList,\Windows\System32\intl.cpl
-RequireFileEx,AppendList,\Windows\System32\main.cpl
-RequireFileEx,AppendList,\Windows\System32\powercpl.dll
-RequireFileEx,AppendList,\Windows\System32\timedate.cpl
-RequireFileEx,AppendList,\Windows\System32\TabletPC.cpl
-
-///////////////////////////////////////////////////////////////////////////////////
-// Driver Catalog
-
-// Add all install.wim catalogs for drivers installation.
-// JFX -> TCP/IP Registry Compatibility http://TheOven.org/index.php?topic=2335
-RequireFileEx,AppendList,\Windows\System32\catroot\{F750E6C3-38EE-11D1-85E5-00C04FC295EE},NOMUI
-
-///////////////////////////////////////////////////////////////////////////////////
-// Fonts
-
-// Add install.wim segoeui.ttf, to avoid the annoying cursive font as well as
-// more Segoe fonts/icons required for Win11 (Context Menu, Login Screen, etc.)
-RequireFileEx,AppendList,\Windows\Fonts\segoe*.ttf,NOMUI
-
-// Additional Fonts
-RequireFileEx,AppendList,\Windows\Fonts\arial.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\arialbd.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\arialbi.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\ariali.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibri.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibrib.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibrii.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibril.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibrili.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\calibriz.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\cambria.ttc,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\cambriab.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\cambriai.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\cambriaz.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\comic.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\comicbd.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\cour.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\coure.fon,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\courbd.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\courbi.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\l_10646.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\serifer.fon,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\sserife.fon,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\sserifer.fon,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\times.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\timesbd.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\timesbi.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\timesi.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\trebuc.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\trebucbd.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\trebucbi.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\trebucit.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\verdana.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\verdanab.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\verdanai.ttf,NOMUI
-RequireFileEx,AppendList,\Windows\Fonts\verdanaz.ttf,NOMUI
-
-// Asian Fonts ja-JP, ko-KR, zh-CN, zh-HK, zh-TW
-If,%SourceLang%,Equal,ja-JP,Begin
-  RequireFileEx,AppendList,\Windows\Fonts\meiryo.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\msgothic.ttc,NOMUI
-End
-
-If,%SourceLang%,Equal,ko-KR,Begin
-  RequireFileEx,AppendList,\Windows\Fonts\malgun.ttf,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\gulim.ttc,NOMUI
-End
-
-If,%SourceLang%,Equal,zh-CN,Begin
-  RequireFileEx,AppendList,\Windows\Fonts\msyh.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\msyhl.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\mingliu.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\simsun.ttc,NOMUI
-End
-
-If,%SourceLang%,Equal,zh-HK,Begin
-  RequireFileEx,AppendList,\Windows\Fonts\msjh.ttf,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\mingliu.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\simsun.ttc,NOMUI
-End
-
-If,%SourceLang%,Equal,zh-TW,Begin
-  RequireFileEx,AppendList,\Windows\Fonts\msjh.ttf,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\mingliu.ttc,NOMUI
-  RequireFileEx,AppendList,\Windows\Fonts\simsun.ttc,NOMUI
-End
 
 ///////////////////////////////////////////////////////////////////////////////////
 // Extract
 RequireFileEx,ExtractList
-ExtractAllFiles,%ScriptFile%,Files-System32,%TargetSystem32%
 
 // We need Windows.CloudStore.dll.mui for pintool, but the actual .dll crashes explorer and StartIsBack so delete it.
 FileDelete,"%TargetSystem32%\Windows.CloudStore.dll"
@@ -1127,7 +796,6 @@ lines=0
 0=iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAAsTAAALEwEAmpwYAAAHAWlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPD94cGFja2V0IGJlZ2luPSLvu78iIGlkPSJXNU0wTXBDZWhpSHpyZVN6TlRjemtjOWQiPz4gPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iQWRvYmUgWE1QIENvcmUgNS42LWMxNDggNzkuMTY0MDM2LCAyMDE5LzA4LzEzLTAxOjA2OjU3ICAgICAgICAiPiA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPiA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIiB4bWxuczp4bXA9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8iIHhtbG5zOmRjPSJodHRwOi8vcHVybC5vcmcvZGMvZWxlbWVudHMvMS4xLyIgeG1sbnM6cGhvdG9zaG9wPSJodHRwOi8vbnMuYWRvYmUuY29tL3Bob3Rvc2hvcC8xLjAvIiB4bWxuczp4bXBNTT0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL21tLyIgeG1sbnM6c3RFdnQ9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9zVHlwZS9SZXNvdXJjZUV2ZW50IyIgeG1wOkNyZWF0b3JUb29sPSJBZG9iZSBQaG90b3Nob3AgQ0MgKFdpbmRvd3MpIiB4bXA6Q3JlYXRlRGF0ZT0iMjAxOC0wMi0yMlQxNjo1OTo1MC0wNjowMCIgeG1wOk1vZGlmeURhdGU9IjIwMTktMTItMDJUMjE6NTM6MDQtMDY6MDAiIHhtcDpNZXRhZGF0YURhdGU9IjIwMTktMTItMDJUMjE6NTM6MDQtMDY6MDAiIGRjOmZvcm1hdD0iaW1hZ2UvcG5nIiBwaG90b3Nob3A6Q29sb3JNb2RlPSIzIiBwaG90b3Nob3A6SUNDUHJvZmlsZT0ic1JHQiBJRUM2MTk2Ni0yLjEiIHhtcE1NOkluc3RhbmNlSUQ9InhtcC5paWQ6YWQ2OTFmMzItY2FiZC1hZTQzLTlmNjAtMzk5YjQyOTBlMTNiIiB4bXBNTTpEb2N1bWVudElEPSJhZG9iZTpkb2NpZDpwaG90b3Nob3A6OTBjZmFlNjAtYWJhZS1iNTQ3LWIyODEtOWYxNzg2YzM1NjQ2IiB4bXBNTTpPcmlnaW5hbERvY3VtZW50SUQ9InhtcC5kaWQ6MzUwYTZiYzMtZDFiMi03MjRjLTlmZWQtY2RmYTM4YzhjM2FkIj4gPGRjOmNyZWF0b3I+IDxyZGY6U2VxPiA8cmRmOmxpPkhvbWVzMzI8L3JkZjpsaT4gPC9yZGY6U2VxPiA8L2RjOmNyZWF0b3I+IDx4bXBNTTpIaXN0b3J5PiA8cmRmOlNlcT4gPHJkZjpsaSBzdEV2dDphY3Rpb249ImNyZWF0ZWQiIHN0RXZ0Omluc3RhbmNlSUQ9InhtcC5paWQ6MzUwYTZiYzMtZDFiMi03MjRjLTlmZWQtY2RmYTM4YzhjM2FkIiBzdEV2dDp3aGVuPSIyMDE4LTAyLTIyVDE2OjU5OjUwLTA2OjAwIiBzdEV2dDpzb2Z0d2FyZUFnZW50PSJBZG9iZSBQaG90b3Nob3AgQ0MgKFdpbmRvd3MpIi8+IDxyZGY6bGkgc3RFdnQ6YWN0aW9uPSJzYXZlZCIgc3RFdnQ6aW5zdGFuY2VJRD0ieG1wLmlpZDo4MmNhNWFiYy05Mzg0LWUwNGYtOGE5NC0yMTk1NjY1NjY1YTUiIHN0RXZ0OndoZW49IjIwMTgtMDItMjJUMTc6MTA6MDUtMDY6MDAiIHN0RXZ0OnNvZnR3YXJlQWdlbnQ9IkFkb2JlIFBob3Rvc2hvcCBDQyAoV2luZG93cykiIHN0RXZ0OmNoYW5nZWQ9Ii8iLz4gPHJkZjpsaSBzdEV2dDphY3Rpb249InNhdmVkIiBzdEV2dDppbnN0YW5jZUlEPSJ4bXAuaWlkOmFkNjkxZjMyLWNhYmQtYWU0My05ZjYwLTM5OWI0MjkwZTEzYiIgc3RFdnQ6d2hlbj0iMjAxOS0xMi0wMlQyMTo1MzowNC0wNjowMCIgc3RFdnQ6c29mdHdhcmVBZ2VudD0iQWRvYmUgUGhvdG9zaG9wIDIxLjAgKFdpbmRvd3MpIiBzdEV2dDpjaGFuZ2VkPSIvIi8+IDwvcmRmOlNlcT4gPC94bXBNTTpIaXN0b3J5PiA8L3JkZjpEZXNjcmlwdGlvbj4gPC9yZGY6UkRGPiA8L3g6eG1wbWV0YT4gPD94cGFja2V0IGVuZD0iciI/PozE0ngAAAOzSURBVDgRBcF9TJR1AMDx7/N7nnuOez/kxUJe4q2pWEgoykxLpqkzx6bhlszN/soZ/dE0W9bWZrVZ2WYt/ypn5VrmzDkZZk2INoRyNJEUUDg4TuC4g7vjjrvjHu7uefp8pJljb2KymMlr2g5rq5H0ZQj6V+mzwYOh4qrGbDyadqN1GfOhK7Hp2cV4VQWRE5+SF42QUVUUAEOSkDJZsMvuQEg68/OgfOBPjzvf4xnDpArW1xQe2rxS/XB/Q8kPzlnv6blYXJeEAEB+Z8MGTOllrE0b13V4uXXk3NDuS3/4rYmoTnGeDUk30f1PkNvDmntQz3/5mecKm2o8//6WGByNY7ehmI0Mec9Xlvw6rf51+Mv7K3IzBmff2sgbB2rJdZpJpZa5NzzJR+fv0dMxwqPZqq0XT37cvqbo/JapvpFl+fPtGxhv2PHjkauxuqJMFpdL5qtTO3A7ZMa8fnJtBmUlKissaR75UmgzER66K4qa1ttVqafvttBLi9d868lpTvkXWVloxunI4cLVfg6/e43GQ9c4e3GAWCDECjVJYikBqsTd30e4mSw9aq0tt4ontvx9vZ4lCi0SmayO2ST45dYYfQNR5r0ZkokkTruG50mYwcdRYnGNwHiQjmHdpW3b2iYixZV74sFFTMJAUWQkIZHSdHwTi5w8VsXpo2WMjgU5ezmA1e7G5bCQ67IyN7FApm7TdpFWFIvIGiiKjCwkxn0R7g/O09pSzmfHy+m6M8He40MMzTgoL3ZiiBzUHDsm1YJsMUtCHfmvU813oMiCJ/4Y4WgKcszUP2sFC1zuijA6qlJT5ULHhGq2ogsHT6+uQNztva8UxWba66rrT10fnkMsazhtKkIxOPeTB99kmP5HOgWVuUjChCzMWK0qWtLOltUWTe3u/VoUKNm/D1Yu9U9rglQ8jWwSxGMp9r5Uxqu7XqTt8CYcFkEqo+ByWPEFFNbWV/Oa5cHV2FR4WgQmw2yd6Gl7v7WIuTmZQDBJPLFMy+5KtjWWcGRfAZKRQVWt+OYkYvYyPtm1EOHCF+8FH3iR366vRQuEppsb3SPyuqr9XQNLUjaR5nr3FOGFBT74ZoBRv5m47iSvZBXfn3DP1E5d2TP43Y3Hsm4gH9/8AlmbHWMp9XBnafbOtj01lSa7rdQbynDrxgQR3DQ0VvB6UwFndgban5q82eqZiD6QRscR2SwKgGToaLKKP5Tu3Gib7Fxd4Ws5+Upd82JuwypTNqMXJANeOTxwCd9i91g4jaSawTAA+B9saZuyCHkkigAAAABJRU5ErkJggnic4/ZIzSmINzTTK8hLZxgFIw7wceOXd9V7kMTIAAAhOQWdbDOZ9gEAAAACAAAAIwAAAA4LAAAAAAAAAQAAAAAAAAAAAAAA
 
 [EncodedFolders]
-Files-System32
 Reg
 
 [EncodedFile-Reg-Explorer-RegDefault.reg]
@@ -1151,13 +819,6 @@ lines=0
 iCandy_Junior 040_80.png=7942,10704
 Logo=iCandy_Junior 040_80.png
 
-[Files-System32]
-Transparent.ico=217779,4684
-
-[EncodedFile-Files-System32-Transparent.ico]
-lines=1
-0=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
-1=dmLZ2jxzS89x4CoQWx3ANK19Rx/jYK6v05qg289WqK8z4I5Q1QJD3tEG359UoZUVyOZifLXBYq0ulPpY1L6eQaD23/6KOAMEm0hqF1vDGu10lazpB4M+70CIYVLUNzadGd1+/w6WDKi6mvdvP6Aha4ubiMslIqK9hwAMl1fzARYDcgyoViJzzR9rCcJzpxldi/949sAHO3jaIig2XQS86InISf7/UM37Xv1Q/222wgyOroTAKNipJiaLBDco+J0UIM9GAvurR4dIcLGanWmM7n9ScN+QgyhWgAPhxRX4l1eUyjBvu8JkR6HzKGWQ53sL46A6Re3Mkb8Mox65gl8YoEveMiz+rB8r+/IQDa+f5cnJ5fpQ9r0zM4AsuEzM3pCKO+USp6/mTz1QLbpwpGEy0PEPCCnintW+ShTglrPyPhKLk6tifdCeAqGWC4AENgTyFY1Y26AAHEGrOlDQDuB6YGscRn+wIAAAAABFlaeJzjDylKzCsuSCxKzSvRy0zOZxgFIwpsDmIG0xm82OWnMokHMrEBAAZhCI+OwAn2AQAAAAIAAAAsAAAAaA0AAAAAAAABAAAAAAAAAAAAAAA
 [EncodedFile-AuthorEncoded-iCandy_Junior 040_80.png]
 lines=2
 0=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
