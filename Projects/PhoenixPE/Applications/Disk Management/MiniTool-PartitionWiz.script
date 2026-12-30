@@ -29,19 +29,19 @@
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 [Main]
-Title=MiniTool Partition Wizard
+Title=MiniTool Partition Wizard 14
 Description=A comprehensive disk partition manager.
 Author=Homes32
 Level=5
 Selected=False
 Mandatory=False
-Version=1.0.0.0
-Date=2024-10-24
+Version=1.1.0.0
+Date=2026-12-29
 
 [Variables]
-%ProgramFolder%="MiniTool Partition Wizard 12"
+%ProgramFolder%="MiniTool Partition Wizard 14"
 %ProgramExe%="PartitionWizard.exe"
-%SetupFile%="pw12-setup.exe"
+%SetupFile%="pw14-setup.exe"
 %DownloadURL%=https://cdn2.minitool.com/?p=pw&e=pw-setup
 %aLangMap%=English|31|French|37|German|42|Italian|58|Japanese|59|Portuguese|91|Spanish|111|Korean|66
 
@@ -86,7 +86,7 @@ List,Pos,%aLangMap%,%cmb_Language%,%LangPos%
 If,Not,%LangPos%,Equal,0,Begin
   Math,Add,%LangPos%,%LangPos%,1
   List,Get,%aLangMap%,%LangPos%,%LangCode%
-  IniWrite,"%TargetPrograms%\%ProgramFolder%\lang.ini","General","LANGUAGE",%Lang%
+  IniWrite,"%TargetPrograms%\%ProgramFolder%\lang.ini","General","LANGUAGE",%LangCode%
 End
 Else,Halt,"INTERNAL LOGIC ERROR: The language [%cmb_Language%] is not defined."
 
@@ -97,10 +97,10 @@ If, %cmb_RegEdition%,Equal,"Promotional Free Trial",Begin
   IniWrite,"%TargetPrograms%\%ProgramFolder%\PartitionWizard.exe.ini","General","activationCode","A1DC430621D122B90A081B636EE80C5D31A8449F4AA82501-2BFBABF25C22E235"
 End
 Else,If,%cmb_RegEdition%,Equal,"Import License From Host",Begin
-  If,ExistFile,"C:\Program Files\MiniTool Partition Wizard 12\partitionwizard.exe.key",Begin
-    FileCopy,"C:\Program Files\MiniTool Partition Wizard 12\partitionwizard.exe.ini","%TargetPrograms%\%ProgramFolder%"
-    FileCopy,"C:\Program Files\MiniTool Partition Wizard 12\partitionwizard.exe.key","%TargetPrograms%\%ProgramFolder%"
-    FileCopy,"C:\Program Files\MiniTool Partition Wizard 12\partitionwizard.exe.pek","%TargetPrograms%\%ProgramFolder%"
+  If,ExistFile,"C:\Program Files\MiniTool Partition Wizard 14\partitionwizard.exe.key",Begin
+    FileCopy,"C:\Program Files\MiniTool Partition Wizard 14\partitionwizard.exe.ini","%TargetPrograms%\%ProgramFolder%"
+    FileCopy,"C:\Program Files\MiniTool Partition Wizard 14\partitionwizard.exe.key","%TargetPrograms%\%ProgramFolder%"
+    FileCopy,"C:\Program Files\MiniTool Partition Wizard 14\partitionwizard.exe.pek","%TargetPrograms%\%ProgramFolder%"
   End
   Else,Echo,"WARNING: MiniTool Partition Wizard license was not found on this computer.",WARN
 End
@@ -147,6 +147,18 @@ FileDeleteEx,"%ProjectTemp%\%ProgramFolder%\{App}\mtmediabuilder*"
 FileDeleteEx,"%ProjectTemp%\%ProgramFolder%\{App}\mtpeloader*"
 FileDeleteEx,"%ProjectTemp%\%ProgramFolder%\{App}\wimgapi*"
 FileDeleteEx,"%ProjectTemp%\%ProgramFolder%\{App}\winpe*"
+
+If,%SourceArch%,Equal,x64,Begin
+  DirDeleteEx,"%ProjectTemp%\%ProgramFolder%\{App}\DISM5_x86"
+  DirDeleteEx,"%ProjectTemp%\%ProgramFolder%\{App}\dx10240x86"
+  DirDeleteEx,"%ProjectTemp%\%ProgramFolder%\{App}\x86"
+End
+Else,Begin
+  // x86
+  DirDeleteEx,"%ProjectTemp%\%ProgramFolder%\{App}\DISM5_x64"
+  DirDeleteEx,"%ProjectTemp%\%ProgramFolder%\{App}\dx10240x64"
+  DirDeleteEx,"%ProjectTemp%\%ProgramFolder%\{App}\x64"
+End
 
 [#DownloadProgram#]
 // ===============================================================================================================================

@@ -1,0 +1,414 @@
+[License]
+//////////////////////////////////////////////////////////////////////////////////////////////////////////
+//
+// This script is part of the PhoenixPE project and distributed under the MIT License.
+//
+// Additional 3rd party tools, encoded files, and programs used by the project are the property
+// of their respective authors and may be subject to their own license agreement.
+//
+// Copyright (c) 2014-2026 Jonathan Holmgren (Homes32)
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+//
+//////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+[Main]
+Title=Proxy Settings
+Description=Configure the proxy server used for Ethernet or Wi-Fi connections.
+Author=Homes32
+Level=4
+Selected=False
+Mandatory=False
+Version=1.0.0.0
+Date=2026-12-07
+
+[Variables]
+%InetSettingsKey%="Tmp_Default\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+
+[Process]
+Echo,"Processing %ScriptTitle%..."
+
+// Validate
+If,%cb_UseSetupScript%,Equal,True,If,%txt_SetupScriptAddress%,Equal,"",Halt,"You have selected [Use automatic configuration script] but did not specify a script address."
+If,%cb_UseProxy%,Equal,True,If,%txt_ProxyAddress%,Equal,"",Halt,"You have selected [Use a proxy server for your LAN] but did not specify a proxy address."
+
+// Proxy Server
+// Per-protocol entries (eg. http=proxy:8080;https=proxy:8443) are used as-is, otherwise append the port.
+Set,%ProxyServer%,""
+If,%txt_ProxyAddress%,NotEqual,"",Begin
+  StrFormat,Pos,%txt_ProxyAddress%,"=",%Pos%
+  If,%Pos%,Equal,0,Set,%ProxyServer%,"%txt_ProxyAddress%:%num_ProxyPort%"
+  Else,Set,%ProxyServer%,%txt_ProxyAddress%
+End
+
+// Proxy Exceptions
+Set,%ProxyBypass%,%txt_ProxyExceptions%
+If,%ProxyBypass%,NotEqual,"",StrFormat,CTrim,%ProxyBypass%,";",%ProxyBypass%
+If,%cb_BypassLocal%,Equal,True,Begin
+  If,%ProxyBypass%,Equal,"",Set,%ProxyBypass%,"<local>"
+  Else,Set,%ProxyBypass%,"%ProxyBypass%;<local>"
+End
+
+// Setup Script
+Set,%AutoConfigURL%,""
+If,%cb_UseSetupScript%,Equal,True,Set,%AutoConfigURL%,%txt_SetupScriptAddress%
+
+// Connection flags
+// 0x01 = Direct connection, 0x02 = Use proxy server, 0x04 = Use setup script, 0x08 = Automatically detect settings
+Set,%Flags%,1
+If,%cb_UseProxy%,Equal,True,Math,Add,%Flags%,%Flags%,2
+If,%cb_UseSetupScript%,Equal,True,Math,Add,%Flags%,%Flags%,4
+If,%cb_AutoDetectProxy%,Equal,True,Math,Add,%Flags%,%Flags%,8
+
+Run,%ScriptFile%,BuildConnectionSettings,%Flags%,"%ProxyServer%","%ProxyBypass%","%AutoConfigURL%"
+Set,%ConnectionSettings%,%^RET%
+
+Set,%WinHttpSettings%,""
+If,%cb_ProxyWinHttp%,Equal,True,If,%cb_UseProxy%,Equal,True,Begin
+  Run,%ScriptFile%,BuildWinHttpSettings,"%ProxyServer%","%ProxyBypass%"
+  Set,%WinHttpSettings%,%^RET%
+End
+
+RegLoadHives
+
+// Legacy values
+// Delete unused values so settings from a previous run are not left behind.
+If,%cb_UseProxy%,Equal,True,RegWrite,HKLM,REG_DWORD,%InetSettingsKey%,"ProxyEnable",1
+Else,RegWrite,HKLM,REG_DWORD,%InetSettingsKey%,"ProxyEnable",0
+
+If,%ProxyServer%,NotEqual,"",RegWrite,HKLM,REG_SZ,%InetSettingsKey%,"ProxyServer",%ProxyServer%
+Else,If,ExistRegValue,HKLM,%InetSettingsKey%,"ProxyServer",RegDelete,HKLM,%InetSettingsKey%,"ProxyServer"
+
+If,%ProxyBypass%,NotEqual,"",RegWrite,HKLM,REG_SZ,%InetSettingsKey%,"ProxyOverride",%ProxyBypass%
+Else,If,ExistRegValue,HKLM,%InetSettingsKey%,"ProxyOverride",RegDelete,HKLM,%InetSettingsKey%,"ProxyOverride"
+
+If,%AutoConfigURL%,NotEqual,"",RegWrite,HKLM,REG_SZ,%InetSettingsKey%,"AutoConfigURL",%AutoConfigURL%
+Else,If,ExistRegValue,HKLM,%InetSettingsKey%,"AutoConfigURL",RegDelete,HKLM,%InetSettingsKey%,"AutoConfigURL"
+
+// Connection settings used by WinINet and the Settings app
+RegWrite,HKLM,REG_BINARY,"%InetSettingsKey%\Connections","DefaultConnectionSettings",%ConnectionSettings%
+RegWrite,HKLM,REG_BINARY,"%InetSettingsKey%\Connections","SavedLegacySettings",%ConnectionSettings%
+
+// WinHTTP proxy (equivalent of netsh winhttp set proxy)
+// WinHTTP does not support automatic detection or setup scripts, only a proxy server.
+// Without a WinHttpSettings value WinHTTP uses a direct connection.
+If,%WinHttpSettings%,NotEqual,"",RegWrite,HKLM,REG_BINARY,"Tmp_Software\Microsoft\Windows\CurrentVersion\Internet Settings\Connections","WinHttpSettings",%WinHttpSettings%
+Else,If,ExistRegValue,HKLM,"Tmp_Software\Microsoft\Windows\CurrentVersion\Internet Settings\Connections","WinHttpSettings",RegDelete,HKLM,"Tmp_Software\Microsoft\Windows\CurrentVersion\Internet Settings\Connections","WinHttpSettings"
+
+RegUnloadHives
+  
+[#BuildConnectionSettings#]
+// ===============================================================================================================================
+// Name...........: BuildConnectionSettings
+// Description....: Build the DefaultConnectionSettings binary value used by WinINet and the Settings app.
+// Syntax.........: Run,%ScriptFile%,BuildConnectionSettings,<Flags>,<ProxyServer>,<ProxyBypass>,<AutoConfigURL>
+// Parameters.....: Flags - Connection flags. 0x01 = Direct connection, 0x02 = Use proxy server, 0x04 = Use setup script,
+//                          0x08 = Automatically detect settings
+//                  ProxyServer - Proxy server, eg. 127.0.0.1:8080 or http=proxy:8080;https=proxy:8443. May be empty.
+//                  ProxyBypass - Semicolon separated list of proxy exceptions. May be empty.
+//                  AutoConfigURL - Setup script (PAC) URL. May be empty.
+// Return values..: %^RET% - Comma separated hex bytes suitable for RegWrite REG_BINARY.
+// Author.........: Homes32
+// Remarks........: Layout (all DWORDs are little-endian):
+//                  DWORD Version
+//                  DWORD Change counter
+//                  DWORD Flags
+//                  DWORD Length + Proxy server string
+//                  DWORD Length + Proxy bypass string
+//                  DWORD Length + Setup script URL string
+//                  32 bytes reserved (auto-detect cache)
+// Related........: Called from [Process]
+// ===============================================================================================================================
+[BuildConnectionSettings]
+System,SetLocal
+GetParam,1,%Flags%
+GetParam,2,%ProxyServer%
+GetParam,3,%ProxyBypass%
+GetParam,4,%AutoConfigURL%
+
+// Version (0x46)
+Set,%Settings%,"46,00,00,00"
+
+// Change counter
+Run,%ScriptFile%,DwordToHex,1
+Set,%Settings%,"%Settings%,%^RET%"
+
+// Flags
+Run,%ScriptFile%,DwordToHex,%Flags%
+Set,%Settings%,"%Settings%,%^RET%"
+
+// Proxy Server
+Run,%ScriptFile%,StrToHex,"%ProxyServer%"
+Set,%Settings%,"%Settings%,%^RET%"
+
+// Proxy Bypass
+Run,%ScriptFile%,StrToHex,"%ProxyBypass%"
+Set,%Settings%,"%Settings%,%^RET%"
+
+// Setup script
+Run,%ScriptFile%,StrToHex,"%AutoConfigURL%"
+Set,%Settings%,"%Settings%,%^RET%"
+
+// Reserved
+Set,%Settings%,"%Settings%,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00"
+
+Return,%Settings%
+
+System,EndLocal
+
+[#BuildWinHttpSettings#]
+// ===============================================================================================================================
+// Name...........: BuildWinHttpSettings
+// Description....: Build the WinHttpSettings binary value used by WinHTTP.
+// Syntax.........: Run,%ScriptFile%,BuildWinHttpSettings,<ProxyServer>,<ProxyBypass>
+// Parameters.....: ProxyServer - Proxy server, eg. 127.0.0.1:8080 or http=proxy:8080;https=proxy:8443.
+//                  ProxyBypass - Semicolon separated list of proxy exceptions. May be empty.
+// Return values..: %^RET% - Comma separated hex bytes suitable for RegWrite REG_BINARY.
+// Author.........: Homes32
+// Remarks........: Layout (all DWORDs are little-endian), as written by netsh winhttp set proxy:
+//                  DWORD Version
+//                  DWORD Change counter (0)
+//                  DWORD Flags (0x01 = Direct connection, 0x02 = Use proxy server)
+//                  DWORD Length + Proxy server string
+//                  DWORD Length + Proxy bypass string
+// Related........: Called from [Process]
+// ===============================================================================================================================
+[BuildWinHttpSettings]
+System,SetLocal
+GetParam,1,%ProxyServer%
+GetParam,2,%ProxyBypass%
+
+// Version (0x28), Change counter, Flags (Direct connection + Use proxy server)
+Set,%Settings%,"28,00,00,00,00,00,00,00,03,00,00,00"
+
+// Proxy Server
+Run,%ScriptFile%,StrToHex,"%ProxyServer%"
+Set,%Settings%,"%Settings%,%^RET%"
+
+// Proxy Bypass
+Run,%ScriptFile%,StrToHex,"%ProxyBypass%"
+Set,%Settings%,"%Settings%,%^RET%"
+
+Return,%Settings%
+
+System,EndLocal
+
+[#DwordToHex#]
+// ===============================================================================================================================
+// Name...........: DwordToHex
+// Description....: Convert an integer to a DWORD in comma separated little-endian hex bytes.
+// Syntax.........: Run,%ScriptFile%,DwordToHex,<Integer>
+// Parameters.....: Integer - The integer to convert.
+// Return values..: %^RET% - 4 comma separated hex bytes, eg. 26 returns 1A,00,00,00
+// Author.........: Homes32
+// Remarks........:
+// Related........: BuildConnectionSettings, StrToHex
+// ===============================================================================================================================
+[DwordToHex]
+System,SetLocal
+GetParam,1,%Integer%
+
+// 8 hex characters, most significant byte first. eg. 0x0000001A -> 0000001A
+Math,Hex,%Hex%,%Integer%,32
+StrFormat,LTrim,%Hex%,2,%Hex%
+
+// Reverse the byte order
+StrFormat,Right,%Hex%,2,%Byte0%
+StrFormat,Left,%Hex%,6,%Byte1%
+StrFormat,Right,%Byte1%,2,%Byte1%
+StrFormat,Left,%Hex%,4,%Byte2%
+StrFormat,Right,%Byte2%,2,%Byte2%
+StrFormat,Left,%Hex%,2,%Byte3%
+
+Return,"%Byte0%,%Byte1%,%Byte2%,%Byte3%"
+
+System,EndLocal
+
+[#StrToHex#]
+// ===============================================================================================================================
+// Name...........: StrToHex
+// Description....: Convert a string to a length prefixed ANSI string in comma separated hex bytes.
+// Syntax.........: Run,%ScriptFile%,StrToHex,<String>
+// Parameters.....: String - The string to convert. May be empty.
+// Return values..: %^RET% - DWORD string length followed by the string's characters as comma separated hex bytes,
+//                           eg. abc returns 03,00,00,00,61,62,63
+// Author.........: Homes32
+// Remarks........: Only ASCII characters are supported.
+// Related........: BuildConnectionSettings, BuildWinHttpSettings
+// ===============================================================================================================================
+[StrToHex]
+System,SetLocal
+GetParam,1,%String%
+
+// Length
+StrFormat,Len,%String%,%Length%
+Run,%ScriptFile%,DwordToHex,%Length%
+Set,%HexBytes%,%^RET%
+
+// Characters
+// ForRange excludes the end value, so loop from 1 to Length + 1 to include the last character.
+Math,Add,%LoopEnd%,%Length%,1
+ForRange,%i%,1,%LoopEnd%,1,Begin
+  StrFormat,Left,%String%,%i%,%Char%
+  StrFormat,Right,%Char%,1,%Char%
+  Math,FromChar,%CharCode%,%Char%
+  If,%CharCode%,Bigger,127,Halt,"Proxy settings may only contain ASCII characters: [%String%]"
+  Math,Hex,%CharHex%,%CharCode%,8
+  StrFormat,LTrim,%CharHex%,2,%CharHex%
+  Set,%HexBytes%,"%HexBytes%,%CharHex%"
+End
+
+Return,%HexBytes%
+
+System,EndLocal
+
+[#SetDefaultOptions#]
+// ===============================================================================================================================
+// Name...........: SetDefaultOptions
+// Description....: Sets script options to default values.
+// Syntax.........:
+// Parameters.....:
+// Return values..:
+// Author.........: Homes32
+// Remarks........:
+// Related........: btn_SetDefaultOptions
+// ===============================================================================================================================
+[SetDefaultOptions]
+System,Cursor,Wait
+WriteInterface,Value,%ScriptFile%,Interface,cb_AutoDetectProxy,True
+WriteInterface,Value,%ScriptFile%,Interface,cb_UseSetupScript,False
+WriteInterface,Value,%ScriptFile%,Interface,txt_SetupScriptAddress,""
+WriteInterface,Value,%ScriptFile%,Interface,cb_UseProxy,False
+WriteInterface,Value,%ScriptFile%,Interface,txt_ProxyAddress,""
+WriteInterface,Value,%ScriptFile%,Interface,num_ProxyPort,8080
+WriteInterface,Value,%ScriptFile%,Interface,txt_ProxyExceptions,""
+WriteInterface,Value,%ScriptFile%,Interface,cb_BypassLocal,False
+WriteInterface,Value,%ScriptFile%,Interface,cb_ProxyWinHttp,False
+System,Cursor,Normal
+
+[#ToggleAdvancedOptions#]
+// ===============================================================================================================================
+// Name...........: ToggleAdvancedOptions
+// Description....: Show/Hide advanced options.
+// Syntax.........:
+// Parameters.....:
+// Return values..:
+// Author.........: Homes32
+// Remarks........:
+// Related........: btn_AdvancedOptions
+// ===============================================================================================================================
+[ToggleAdvancedOptions]
+System,SetLocal
+ReadInterface,Visible,%ScriptFile%,Interface,bvl_AdvancedOptions,%state%
+If,%state%,Equal,False,Begin
+  If,Question,"WARNING!#$x#$xAdvanced options are intended for expert users only!#$x#$xModifying advanced options without knowing what you are doing can cause permanent damage to your project and may result in unexpected behavior and/or build failures.#$x#$xAre you sure you want to continue?",Begin
+    Set,%Toggle%,True
+    WriteInterface,Resource,%ScriptFile%,Interface,btn_AdvancedOptions,Advanced_Exit_16.png
+    WriteInterface,Tooltip,%ScriptFile%,Interface,btn_AdvancedOptions,"Hide Advanced Options"
+  End
+  Else,Set,%Toggle%,False
+End
+Else,Begin
+  Set,%Toggle%,False
+  WriteInterface,Resource,%ScriptFile%,Interface,btn_AdvancedOptions,Advanced_16.png
+  WriteInterface,Tooltip,%ScriptFile%,Interface,btn_AdvancedOptions,"Show Advanced Options"
+End
+
+WriteInterface,Visible,%ScriptFile%,Interface,bvl_AdvancedOptions,%Toggle%
+WriteInterface,Visible,%ScriptFile%,Interface,cb_ProxyWinHttp,%Toggle%
+WriteInterface,Visible,%ScriptFile%,Interface,txt_ProxyExceptions,%Toggle%
+
+System,EndLocal
+
+[#ShowScriptInfo#]
+// ===============================================================================================================================
+// Name...........: ShowScriptInfo
+// Description....:
+// Syntax.........:
+// Parameters.....:
+// Return values..:
+// Author.........: Homes32
+// Remarks........:
+// Related........: btn_ScriptInfo
+// ===============================================================================================================================
+[ShowScriptInfo]
+Message,"Configure the proxy server used by PE for Ethernet or Wi-Fi connections. These are the same options found in Windows Settings > Network & Internet > Proxy and/or Internet Options > Connections > LAN settings.#$x#$xThe settings apply to programs that use the system (WinINet) proxy, such as web browsers that follow the system settings. Programs with their own proxy settings (eg. Firefox when not set to use the system proxy) are not affected.#$x#$xSystem services and some command line tools use WinHTTP instead. Enable [Also use the proxy server for WinHTTP] to apply the manual proxy server to them as well.#$x#$xTo use a different proxy for each protocol enter them in the Address field, eg. http=proxy:8080;https=proxy:8443. The port is not added in this case."
+
+[#Interface#]
+// ===============================================================================================================================
+// Name...........: Interface
+// Description....:
+// Syntax.........:
+// Parameters.....:
+// Return values..:
+// Author.........: Homes32
+// Remarks........:
+// Related........:
+// ===============================================================================================================================
+[Interface]
+btn_SetDefaultOptions=,1,8,543,5,25,25,SetDefaultOptions,SetDefaults_16.png,True,"__Restore Defaults"
+btn_AdvancedOptions=,1,8,574,5,25,25,ToggleAdvancedOptions,Advanced_16.png,True,"__Show Advanced Options"
+btn_ScriptInfo=,1,8,605,5,25,25,ShowScriptInfo,Help_16.png,True,"__Script Info"
+bvl_AutoProxy="Automatic Configuration",1,12,5,50,440,145,8,Bold
+lbl_AutoConfigWarning="Automatic configuration may override manual settings. To ensure the use of manual settings, disable automatic configuration.",1,1,15,67,415,27,8,Normal
+cb_AutoDetectProxy="Automatically detect settings",1,3,15,102,250,18,True,"__Automatically detect the proxy settings using WPAD."
+cb_UseSetupScript="Use automatic configuration script",1,3,15,122,250,18,False,"__Use a proxy auto-config (PAC) script."
+txt_SetupScriptAddress="Script address:",1,0,35,164,395,21,,"__URL of the proxy auto-config (PAC) script.#$xeg. http://wpad.example.com/proxy.pac"
+bvl_ManualProxy="Proxy Server",1,12,5,210,440,116,8,Bold
+cb_UseProxy="Use a proxy server",1,3,15,227,411,18,False,"__Use a proxy server for Ethernet or Wi-Fi connections.#$xThese settings will not apply to VPN connections."
+txt_ProxyAddress=Address:,1,0,15,269,330,21,,"__Proxy server name or IP address, eg. 127.0.0.1#$x#$xFor a different proxy per protocol use:#$xhttp=proxy:8080;https=proxy:8443;ftp=proxy:21;socks=proxy:1080"
+lbl_ProxyPort=Port:,1,1,360,252,60,16,8,Normal
+num_ProxyPort=,1,2,360,269,70,22,8080,1,65535,1,"__Proxy server port."
+cb_BypassLocal="Bypass proxy server for local (intranet) addresses",1,3,15,298,330,18,False,"__Bypass the proxy server for local addresses (<local>)."
+bvl_AdvancedOptions="Advanced Options",0,12,5,341,440,90,8,Bold
+txt_ProxyExceptions="Don't use the proxy server for addresses beginning with:",0,0,15,374,415,21,,"__Use semicolons (;) to separate entries.#$xeg. *.example.com;192.168.*"
+cb_ProxyWinHttp="Also use the proxy server for WinHTTP (system services)",0,3,15,403,330,18,False,"__Apply the manual proxy server and exceptions to WinHTTP as well,#$xthe same as #$qnetsh winhttp set proxy#$q.#$x#$xWinHTTP is used by system services and some command line tools (eg. BITS)#$xthat ignore the Internet Settings proxy.#$x#$xWinHTTP does not support automatic detection or setup scripts."
+
+[InterfaceEncoded]
+SetDefaults_16.png=2475,3404
+Advanced_16.png=2000,2768
+Help_16.png=2830,3868
+Advanced_Exit_16.png=705,1048
+
+[EncodedFile-InterfaceEncoded-SetDefaults_16.png]
+lines=0
+0=iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAAsTAAALEwEAmpwYAAAHEGlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPD94cGFja2V0IGJlZ2luPSLvu78iIGlkPSJXNU0wTXBDZWhpSHpyZVN6TlRjemtjOWQiPz4gPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iQWRvYmUgWE1QIENvcmUgNS42LWMxNDggNzkuMTY0MDM2LCAyMDE5LzA4LzEzLTAxOjA2OjU3ICAgICAgICAiPiA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPiA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIiB4bWxuczp4bXA9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8iIHhtbG5zOmRjPSJodHRwOi8vcHVybC5vcmcvZGMvZWxlbWVudHMvMS4xLyIgeG1sbnM6cGhvdG9zaG9wPSJodHRwOi8vbnMuYWRvYmUuY29tL3Bob3Rvc2hvcC8xLjAvIiB4bWxuczp4bXBNTT0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL21tLyIgeG1sbnM6c3RFdnQ9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9zVHlwZS9SZXNvdXJjZUV2ZW50IyIgeG1wOkNyZWF0b3JUb29sPSJBZG9iZSBQaG90b3Nob3AgQ0MgMjAxOSAoV2luZG93cykiIHhtcDpDcmVhdGVEYXRlPSIyMDE5LTEwLTIxVDE3OjIxOjEyLTA1OjAwIiB4bXA6TW9kaWZ5RGF0ZT0iMjAxOS0xMi0wMlQyMTo1MTo1Mi0wNjowMCIgeG1wOk1ldGFkYXRhRGF0ZT0iMjAxOS0xMi0wMlQyMTo1MTo1Mi0wNjowMCIgZGM6Zm9ybWF0PSJpbWFnZS9wbmciIHBob3Rvc2hvcDpDb2xvck1vZGU9IjMiIHBob3Rvc2hvcDpJQ0NQcm9maWxlPSJzUkdCIElFQzYxOTY2LTIuMSIgeG1wTU06SW5zdGFuY2VJRD0ieG1wLmlpZDpiMWM3ZDhlNS1mMGMxLTMwNDgtOGNiOS03YWU4YjgyNDgyNmQiIHhtcE1NOkRvY3VtZW50SUQ9ImFkb2JlOmRvY2lkOnBob3Rvc2hvcDowNzhkNDM1MC04NWRmLTg4NDQtOTY0Mi1lYTIxNmU3YjUwNDIiIHhtcE1NOk9yaWdpbmFsRG9jdW1lbnRJRD0ieG1wLmRpZDpmMDM1MDg3Mi1hYmUxLWU5NDAtOTE2NC1kYzRjMzdjOGIwOTUiPiA8ZGM6Y3JlYXRvcj4gPHJkZjpTZXE+IDxyZGY6bGk+SG9tZXMzMjwvcmRmOmxpPiA8L3JkZjpTZXE+IDwvZGM6Y3JlYXRvcj4gPHhtcE1NOkhpc3Rvcnk+IDxyZGY6U2VxPiA8cmRmOmxpIHN0RXZ0OmFjdGlvbj0iY3JlYXRlZCIgc3RFdnQ6aW5zdGFuY2VJRD0ieG1wLmlpZDpmMDM1MDg3Mi1hYmUxLWU5NDAtOTE2NC1kYzRjMzdjOGIwOTUiIHN0RXZ0OndoZW49IjIwMTktMTAtMjFUMTc6MjE6MTItMDU6MDAiIHN0RXZ0OnNvZnR3YXJlQWdlbnQ9IkFkb2JlIFBob3Rvc2hvcCBDQyAyMDE5IChXaW5kb3dzKSIvPiA8cmRmOmxpIHN0RXZ0OmFjdGlvbj0ic2F2ZWQiIHN0RXZ0Omluc3RhbmNlSUQ9InhtcC5paWQ6MDdmNDNiMDctMTg1NC1hNjQwLWEwM2UtYTQxMTM2YTA0ODA2IiBzdEV2dDp3aGVuPSIyMDE5LTEwLTIxVDE3OjIxOjQ3LTA1OjAwIiBzdEV2dDpzb2Z0d2FyZUFnZW50PSJBZG9iZSBQaG90b3Nob3AgQ0MgMjAxOSAoV2luZG93cykiIHN0RXZ0OmNoYW5nZWQ9Ii8iLz4gPHJkZjpsaSBzdEV2dDphY3Rpb249InNhdmVkIiBzdEV2dDppbnN0YW5jZUlEPSJ4bXAuaWlkOmIxYzdkOGU1LWYwYzEtMzA0OC04Y2I5LTdhZThiODI0ODI2ZCIgc3RFdnQ6d2hlbj0iMjAxOS0xMi0wMlQyMTo1MTo1Mi0wNjowMCIgc3RFdnQ6c29mdHdhcmVBZ2VudD0iQWRvYmUgUGhvdG9zaG9wIDIxLjAgKFdpbmRvd3MpIiBzdEV2dDpjaGFuZ2VkPSIvIi8+IDwvcmRmOlNlcT4gPC94bXBNTTpIaXN0b3J5PiA8L3JkZjpEZXNjcmlwdGlvbj4gPC9yZGY6UkRGPiA8L3g6eG1wbWV0YT4gPD94cGFja2V0IGVuZD0iciI/PlYy9voAAAJBSURBVDiNpdHLThNRHAbwvkCjpalcSyyUEDo09Jw5MxZeggXdQHSpa96ARTclolWpLYtG20IDwdpaoeVOW63G0gvEmEaj3cFKYrxMXLjw88wAbQ3smOQ3OTn/73yZiw6A7jK0G9tjJ0rcPmtnB8zNFbnjU0VtT52VWD1/UcE4KzOFw39K3D6D44NDYRWeOVdQYKoxDue8YxjeH4b1lRXm5S70v+7HSHlkjO83FeSZkcNFnAUnDFsGuOIu7L0v4M7GbXRlusDeMGO9QMyIHikrYSA7ACEnQF2LuyLkrIzuTDd6Q704rB1CvabWp6B/qYeYFT31AmlTqtrX7XAmb2AwLsCyZoFz2wn7th2GqAHxfEI7nM6voW2+DY4dB8QNsVovsKVsCl2myOXyGrpA0LHSAWOsBZOxSeAL8LH0GWJYRGeyE/KqDHFFVOoFQkJQBucFpFNb+JH/gxeJFMx+M4SADW/TZdR2jnAzdAtXo1cgJ2XQ51TVKGBLrGqJXofkl7C5uotvld9YiC/hSSyCr8VfmF6cQcucAUPPhkAX6ZnGK9Aw9UhRCdeCJhAvQblwAPzkk+9ApXgA6z0rLGELWISBRuiZxkckQWLkIIUkGH1G9Ln7UPtUA/4Co75R6O/rIT2VoGaaNH4jmSM6EiAu4ieQgzJava2QZ2RMBCZgvmsGDVLweTOXeqZR8Jic8JFx8ogosl9Gj7cHpmkTqJ8/7iwvmCUqRcuc5i8q0JGHpJ08IG6uyB1rvNrarc18RHeu4DL+AeXUQV071uymAAAAAElFTkSuQmCCeJwTCk4tcUlNSyzNKSmONzTTK8hLZxgFIwes5sQv/03zkSgjAwBGXgl7UO9x9wEAAAACAAAAKgAAAKsJAAAAAAAAAQAAAAAAAAAAAAAA
+
+[EncodedFile-InterfaceEncoded-Advanced_16.png]
+lines=0
+0=iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAAsTAAALEwEAmpwYAAAGMmlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPD94cGFja2V0IGJlZ2luPSLvu78iIGlkPSJXNU0wTXBDZWhpSHpyZVN6TlRjemtjOWQiPz4gPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iQWRvYmUgWE1QIENvcmUgNS42LWMxNDggNzkuMTY0MDM2LCAyMDE5LzA4LzEzLTAxOjA2OjU3ICAgICAgICAiPiA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPiA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIiB4bWxuczp4bXA9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8iIHhtbG5zOmRjPSJodHRwOi8vcHVybC5vcmcvZGMvZWxlbWVudHMvMS4xLyIgeG1sbnM6cGhvdG9zaG9wPSJodHRwOi8vbnMuYWRvYmUuY29tL3Bob3Rvc2hvcC8xLjAvIiB4bWxuczp4bXBNTT0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL21tLyIgeG1sbnM6c3RFdnQ9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9zVHlwZS9SZXNvdXJjZUV2ZW50IyIgeG1wOkNyZWF0b3JUb29sPSJBZG9iZSBQaG90b3Nob3AgQ0MgMjAxOSAoV2luZG93cykiIHhtcDpDcmVhdGVEYXRlPSIyMDE5LTEwLTIwVDE5OjQwOjExLTA1OjAwIiB4bXA6TW9kaWZ5RGF0ZT0iMjAxOS0xMi0wMlQyMTo1MjozNy0wNjowMCIgeG1wOk1ldGFkYXRhRGF0ZT0iMjAxOS0xMi0wMlQyMTo1MjozNy0wNjowMCIgZGM6Zm9ybWF0PSJpbWFnZS9wbmciIHBob3Rvc2hvcDpDb2xvck1vZGU9IjMiIHBob3Rvc2hvcDpJQ0NQcm9maWxlPSJzUkdCIElFQzYxOTY2LTIuMSIgeG1wTU06SW5zdGFuY2VJRD0ieG1wLmlpZDo3NTgwZWU4NC04ZDRlLTlkNDQtOTBjYS03MzYzZWI5YTZhOGEiIHhtcE1NOkRvY3VtZW50SUQ9InhtcC5kaWQ6NWE2M2YxZGQtNTk3ZS0yNzQ0LThmZGYtMjMxNThmNjgyNDBkIiB4bXBNTTpPcmlnaW5hbERvY3VtZW50SUQ9InhtcC5kaWQ6NWE2M2YxZGQtNTk3ZS0yNzQ0LThmZGYtMjMxNThmNjgyNDBkIj4gPGRjOmNyZWF0b3I+IDxyZGY6U2VxPiA8cmRmOmxpPkhvbWVzMzI8L3JkZjpsaT4gPC9yZGY6U2VxPiA8L2RjOmNyZWF0b3I+IDx4bXBNTTpIaXN0b3J5PiA8cmRmOlNlcT4gPHJkZjpsaSBzdEV2dDphY3Rpb249ImNyZWF0ZWQiIHN0RXZ0Omluc3RhbmNlSUQ9InhtcC5paWQ6NWE2M2YxZGQtNTk3ZS0yNzQ0LThmZGYtMjMxNThmNjgyNDBkIiBzdEV2dDp3aGVuPSIyMDE5LTEwLTIwVDE5OjQwOjExLTA1OjAwIiBzdEV2dDpzb2Z0d2FyZUFnZW50PSJBZG9iZSBQaG90b3Nob3AgQ0MgMjAxOSAoV2luZG93cykiLz4gPHJkZjpsaSBzdEV2dDphY3Rpb249InNhdmVkIiBzdEV2dDppbnN0YW5jZUlEPSJ4bXAuaWlkOjc1ODBlZTg0LThkNGUtOWQ0NC05MGNhLTczNjNlYjlhNmE4YSIgc3RFdnQ6d2hlbj0iMjAxOS0xMi0wMlQyMTo1MjozNy0wNjowMCIgc3RFdnQ6c29mdHdhcmVBZ2VudD0iQWRvYmUgUGhvdG9zaG9wIDIxLjAgKFdpbmRvd3MpIiBzdEV2dDpjaGFuZ2VkPSIvIi8+IDwvcmRmOlNlcT4gPC94bXBNTTpIaXN0b3J5PiA8L3JkZjpEZXNjcmlwdGlvbj4gPC9yZGY6UkRGPiA8L3g6eG1wbWV0YT4gPD94cGFja2V0IGVuZD0iciI/PshFAqcAAAFESURBVDgRjcExaxphAADQtwUKgUJxCGYLxV/RQiGQUFKSMWSuOHRJiQ52MGChc7cOgWQ51w46am8oFmnifSZ6lcal91MiOHgYLHnPf5TRQwd7nuAFDvDMwicMcYNTCxs4RsmKLXxGhiYO0cYAfVzgNc4xwxVKct4iQw8JpghIkWKCeyToIsOJnOf4giFiBESooooIATESNLFpxSvMENBA0VIRDQRMcSRnH2e4wAQtFDxWQAsjtFFH2VwHN/iFFDXr1ZBigCG65n5giAFS1KxXwx/8xDV65sqoo40RWih4rIAW7hDhDBU5R5gioIGipSIaCBjjvRWbaCJBjIAIVVQRISDGb3zDtpwTZOgiwV+MkSLFCPe4RRcZKnJKuMIM59jFJfoY4Dve4BT/cIkdK0o4xoaFj7jGBF8tvcNLT7CHDmJ8sMYD9WpkFHmxHNIAAAAASUVORK5CYIJ4nON3TClLzEtOTYk3NNMryEtnGAUjClxgxy9f4tTwh5EBAInYCGlNR/4PAQAAAAIAAAAnAAAA0AcAAAAAAAABAAAAAAAAAAAAAAA
+
+[EncodedFile-InterfaceEncoded-Help_16.png]
+lines=0
+0=iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAAsTAAALEwEAmpwYAAAHAWlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPD94cGFja2V0IGJlZ2luPSLvu78iIGlkPSJXNU0wTXBDZWhpSHpyZVN6TlRjemtjOWQiPz4gPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iQWRvYmUgWE1QIENvcmUgNS42LWMxNDggNzkuMTY0MDM2LCAyMDE5LzA4LzEzLTAxOjA2OjU3ICAgICAgICAiPiA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPiA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIiB4bWxuczp4bXA9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8iIHhtbG5zOmRjPSJodHRwOi8vcHVybC5vcmcvZGMvZWxlbWVudHMvMS4xLyIgeG1sbnM6cGhvdG9zaG9wPSJodHRwOi8vbnMuYWRvYmUuY29tL3Bob3Rvc2hvcC8xLjAvIiB4bWxuczp4bXBNTT0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL21tLyIgeG1sbnM6c3RFdnQ9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9zVHlwZS9SZXNvdXJjZUV2ZW50IyIgeG1wOkNyZWF0b3JUb29sPSJBZG9iZSBQaG90b3Nob3AgQ0MgKFdpbmRvd3MpIiB4bXA6Q3JlYXRlRGF0ZT0iMjAxOC0wMi0yMlQxNjo1OTo1MC0wNjowMCIgeG1wOk1vZGlmeURhdGU9IjIwMTktMTItMDJUMjE6NTM6MDQtMDY6MDAiIHhtcDpNZXRhZGF0YURhdGU9IjIwMTktMTItMDJUMjE6NTM6MDQtMDY6MDAiIGRjOmZvcm1hdD0iaW1hZ2UvcG5nIiBwaG90b3Nob3A6Q29sb3JNb2RlPSIzIiBwaG90b3Nob3A6SUNDUHJvZmlsZT0ic1JHQiBJRUM2MTk2Ni0yLjEiIHhtcE1NOkluc3RhbmNlSUQ9InhtcC5paWQ6YWQ2OTFmMzItY2FiZC1hZTQzLTlmNjAtMzk5YjQyOTBlMTNiIiB4bXBNTTpEb2N1bWVudElEPSJhZG9iZTpkb2NpZDpwaG90b3Nob3A6OTBjZmFlNjAtYWJhZS1iNTQ3LWIyODEtOWYxNzg2YzM1NjQ2IiB4bXBNTTpPcmlnaW5hbERvY3VtZW50SUQ9InhtcC5kaWQ6MzUwYTZiYzMtZDFiMi03MjRjLTlmZWQtY2RmYTM4YzhjM2FkIj4gPGRjOmNyZWF0b3I+IDxyZGY6U2VxPiA8cmRmOmxpPkhvbWVzMzI8L3JkZjpsaT4gPC9yZGY6U2VxPiA8L2RjOmNyZWF0b3I+IDx4bXBNTTpIaXN0b3J5PiA8cmRmOlNlcT4gPHJkZjpsaSBzdEV2dDphY3Rpb249ImNyZWF0ZWQiIHN0RXZ0Omluc3RhbmNlSUQ9InhtcC5paWQ6MzUwYTZiYzMtZDFiMi03MjRjLTlmZWQtY2RmYTM4YzhjM2FkIiBzdEV2dDp3aGVuPSIyMDE4LTAyLTIyVDE2OjU5OjUwLTA2OjAwIiBzdEV2dDpzb2Z0d2FyZUFnZW50PSJBZG9iZSBQaG90b3Nob3AgQ0MgKFdpbmRvd3MpIi8+IDxyZGY6bGkgc3RFdnQ6YWN0aW9uPSJzYXZlZCIgc3RFdnQ6aW5zdGFuY2VJRD0ieG1wLmlpZDo4MmNhNWFiYy05Mzg0LWUwNGYtOGE5NC0yMTk1NjY1NjY1YTUiIHN0RXZ0OndoZW49IjIwMTgtMDItMjJUMTc6MTA6MDUtMDY6MDAiIHN0RXZ0OnNvZnR3YXJlQWdlbnQ9IkFkb2JlIFBob3Rvc2hvcCBDQyAoV2luZG93cykiIHN0RXZ0OmNoYW5nZWQ9Ii8iLz4gPHJkZjpsaSBzdEV2dDphY3Rpb249InNhdmVkIiBzdEV2dDppbnN0YW5jZUlEPSJ4bXAuaWlkOmFkNjkxZjMyLWNhYmQtYWU0My05ZjYwLTM5OWI0MjkwZTEzYiIgc3RFdnQ6d2hlbj0iMjAxOS0xMi0wMlQyMTo1MzowNC0wNjowMCIgc3RFdnQ6c29mdHdhcmVBZ2VudD0iQWRvYmUgUGhvdG9zaG9wIDIxLjAgKFdpbmRvd3MpIiBzdEV2dDpjaGFuZ2VkPSIvIi8+IDwvcmRmOlNlcT4gPC94bXBNTTpIaXN0b3J5PiA8L3JkZjpEZXNjcmlwdGlvbj4gPC9yZGY6UkRGPiA8L3g6eG1wbWV0YT4gPD94cGFja2V0IGVuZD0iciI/PozE0ngAAAOzSURBVDgRBcF9TJR1AMDx7/N7nnuOez/kxUJe4q2pWEgoykxLpqkzx6bhlszN/soZ/dE0W9bWZrVZ2WYt/ypn5VrmzDkZZk2INoRyNJEUUDg4TuC4g7vjjrvjHu7uefp8pJljb2KymMlr2g5rq5H0ZQj6V+mzwYOh4qrGbDyadqN1GfOhK7Hp2cV4VQWRE5+SF42QUVUUAEOSkDJZsMvuQEg68/OgfOBPjzvf4xnDpArW1xQe2rxS/XB/Q8kPzlnv6blYXJeEAEB+Z8MGTOllrE0b13V4uXXk3NDuS3/4rYmoTnGeDUk30f1PkNvDmntQz3/5mecKm2o8//6WGByNY7ehmI0Mec9Xlvw6rf51+Mv7K3IzBmff2sgbB2rJdZpJpZa5NzzJR+fv0dMxwqPZqq0XT37cvqbo/JapvpFl+fPtGxhv2PHjkauxuqJMFpdL5qtTO3A7ZMa8fnJtBmUlKissaR75UmgzER66K4qa1ttVqafvttBLi9d868lpTvkXWVloxunI4cLVfg6/e43GQ9c4e3GAWCDECjVJYikBqsTd30e4mSw9aq0tt4ontvx9vZ4lCi0SmayO2ST45dYYfQNR5r0ZkokkTruG50mYwcdRYnGNwHiQjmHdpW3b2iYixZV74sFFTMJAUWQkIZHSdHwTi5w8VsXpo2WMjgU5ezmA1e7G5bCQ67IyN7FApm7TdpFWFIvIGiiKjCwkxn0R7g/O09pSzmfHy+m6M8He40MMzTgoL3ZiiBzUHDsm1YJsMUtCHfmvU813oMiCJ/4Y4WgKcszUP2sFC1zuijA6qlJT5ULHhGq2ogsHT6+uQNztva8UxWba66rrT10fnkMsazhtKkIxOPeTB99kmP5HOgWVuUjChCzMWK0qWtLOltUWTe3u/VoUKNm/D1Yu9U9rglQ8jWwSxGMp9r5Uxqu7XqTt8CYcFkEqo+ByWPEFFNbWV/Oa5cHV2FR4WgQmw2yd6Gl7v7WIuTmZQDBJPLFMy+5KtjWWcGRfAZKRQVWt+OYkYvYyPtm1EOHCF+8FH3iR366vRQuEppsb3SPyuqr9XQNLUjaR5nr3FOGFBT74ZoBRv5m47iSvZBXfn3DP1E5d2TP43Y3Hsm4gH9/8AlmbHWMp9XBnafbOtj01lSa7rdQbynDrxgQR3DQ0VvB6UwFndgban5q82eqZiD6QRscR2SwKgGToaLKKP5Tu3Gib7Fxd4Ws5+Upd82JuwypTNqMXJANeOTxwCd9i91g4jaSawTAA+B9saZuyCHkkigAAAABJRU5ErkJggnic4/ZIzSmINzTTK8hLZxgFIw7wceOXd9V7kMTIAAAhOQWdbDOZ9gEAAAACAAAAIwAAAA4LAAAAAAAAAQAAAAAAAAAAAAAA
+
+[AuthorEncoded]
+proxy-server_80.png=11153,14976
+Logo=proxy-server_80.png
+
+[EncodedFile-InterfaceEncoded-Advanced_Exit_16.png]
+lines=0
+0=iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAA7EAAAOxAGVKw4bAAACc0lEQVQ4y3XTX2jWZRQH8M/z+pttvIVuY5lMzDRppugioj9Q4EUlUZpFF1JCFBaV1BK68aJuQrqJrMibdhEGXrXKxDBqw4vSiNxGk7G37SJRKtvbmvNtre3V00WPISPP1cPzPefw/X7POVw5duArHML9V0oqIgKklFpxJ/oiYjql1IbFWIQ1EfFFSukqbMVARFSgyMVL8Ty2Y39K6QTuwBwuYG1K6R5sxOP4JqX0RkRUUkRIKT2AfRhDM5owg4WZaeR3DRNYjd0RcaDICcdwAPfhHBKGMZjxTtycsRbsz94QEbIPd+NH9ONVtF+Gtee//tz44UtYwiasRUfW/QO6ImL8crezqXszk9M4jmqBF3AdZjP1wfnFmel4SmkQG9CGR/FHQi8WdbQ2L9y18d4Vt1+/st5wsT586lTlrU09n/XMY/EKnsTvaMRUwo7b2lrWf7jtqeda25cvuHqu7q+GwvRENU4Mfv3M5iO93fMkrMMQBlArIuL9vs0PflIuGhZc88gWf38/oOmW9WYPHkrLyi2vd61u/+DtsZ+X4GmsyTKPRkQ3FFuWNqeuVes2zJwcMnX4c81PbFP79jvTx48p1WpLPjpTfQ03ZPMmUcatKaUjEXFGROhetWL45NbHYubseFR7DsbsxGSM7nw5Dt/UcaGhlIYz3Ureiy/xE56NiH9XeWj2z30rRyvvFHv2pPO9fZo+7TQ5MuLjqeqvcxfjHH7Bu3kCL6EvH5oUEbYvb03LSsXuztS4a3GpaKmXnD86O92/9/TZcj2iEb0R0ZXNfAgjETH6X4NL8eKN1zaWS6W2uYjJN8d+uws7s+aeiHjv/875HzeNCzhN2c5EAAAAAElFTkSuQmCCeJwTcUwpS8xLTk2Jd63ILIk3NNMryEtnGAUjBRxkwi/faXT+FiMDAK67CoVdXuX/AQAAAAIAAAAsAAAAwQIAAAAAAAABAAAAAAAAAAAAAAA
+
+[EncodedFile-AuthorEncoded-proxy-server_80.png]
+lines=3
+0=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
+1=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
+2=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
+3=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
